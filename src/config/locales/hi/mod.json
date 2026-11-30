@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>मॉडरेटर की चेतावनी:</b>\nकृपया चैट के नियमों का पालन करें (कोई उत्पीड़न नहीं, कोई स्पैम नहीं) अन्यथा आपको स्थायी रूप से प्रतिबंधित कर दिया जाएगा।",
+	"msg_mod_ban_target": "⛔️ <b>आपके अकाउंट को मॉडरेटर द्वारा स्थायी रूप से प्रतिबंधित (Ban) کر दिया गया है।</b>",
+	"err_mod_denied_staff": "❌ एक्सेस वर्जित: आप स्टाफ सदस्यों को बैन नहीं कर सकते।",
+	"msg_mod_warn_toast": "✅ यूजर को चेतावनी भेज दी गई।",
+	"msg_mod_ban_toast": "🔨 यूजर को बैन और किक कर दिया गया।",
+	"report_picker_title": "🚩 सदस्य की रिपोर्ट करें",
+	"report_picker_desc": "आप किसकी रिपोर्ट करना चाहेंगे? कृपया नीचे दी गई सूची से एक यूजर चुनें:",
+	"btn_report": "🚩 रिपोर्ट",
+	"btn_report_member": "🚩 सदस्य की रिपोर्ट",
+	"report_menu_title": "🚩 <b>रिपोर्ट दर्ज करें</b>\nइस यूजर की रिपोर्ट करने का कारण चुनें:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "उत्पीड़न",
+	"report_reason_spam": "स्पैम / विज्ञापन",
+	"report_reason_minor": "कम उम्र का यूजर",
+	"report_reason_nsfw": "SFW रूम में NSFW कंटेंट",
+	"report_reason_scam": "स्कैम / फ़िशिंग",
+	"report_reason_hate": "अभद्र भाषा (Hate Speech)",
+	"report_reason_other": "अन्य उल्लंघन"
+}

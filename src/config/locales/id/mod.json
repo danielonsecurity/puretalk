@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Peringatan Moderator:</b>\nHarap ikuti aturan obrolan (dilarang pelecehan, dilarang spam) atau Anda akan diblokir secara permanen.",
+	"msg_mod_ban_target": "⛔️ <b>Akun Anda telah diblokir secara permanen oleh Moderator.</b>",
+	"err_mod_denied_staff": "❌ Akses Ditolak: Anda tidak dapat memblokir anggota staf.",
+	"msg_mod_warn_toast": "✅ Peringatan dikirim ke pengguna.",
+	"msg_mod_ban_toast": "🔨 Pengguna diblokir dan dikeluarkan.",
+	"report_picker_title": "🚩 Laporkan Anggota",
+	"report_picker_desc": "Siapa yang ingin Anda laporkan? Silakan pilih pengguna dari daftar di bawah ini:",
+	"btn_report": "🚩 Lapor",
+	"btn_report_member": "🚩 Laporkan Anggota",
+	"report_menu_title": "🚩 <b>Ajukan Laporan</b>\nPilih alasan untuk melaporkan pengguna ini:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Pelecehan",
+	"report_reason_spam": "Spam / Iklan",
+	"report_reason_minor": "Pengguna di Bawah Umur",
+	"report_reason_nsfw": "NSFW di Ruangan SFW",
+	"report_reason_scam": "Penipuan / Phishing",
+	"report_reason_hate": "Ujaran Kebencian",
+	"report_reason_other": "Pelanggaran Lainnya"
+}

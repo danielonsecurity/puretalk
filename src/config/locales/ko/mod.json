@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>관리자 경고:</b>\n채팅 규칙(괴롭힘 금지, 스팸 금지)을 준수해 주세요. 이를 어길 시 영구 정지될 수 있습니다.",
+	"msg_mod_ban_target": "⛔️ <b>귀하의 계정은 관리자에 의해 영구 정지되었습니다.</b>",
+	"err_mod_denied_staff": "❌ 접근 거부: 운영진은 정지시킬 수 없습니다.",
+	"msg_mod_warn_toast": "✅ 사용자에게 경고를 보냈습니다.",
+	"msg_mod_ban_toast": "🔨 사용자를 정지 및 강퇴 처리했습니다.",
+	"report_picker_title": "🚩 멤버 신고",
+	"report_picker_desc": "누구를 신고하시겠습니까? 아래 목록에서 사용자를 선택해 주세요:",
+	"btn_report": "🚩 신고",
+	"btn_report_member": "🚩 멤버 신고",
+	"report_menu_title": "🚩 <b>신고 접수</b>\n이 사용자를 신고하는 이유를 선택하세요:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "괴롭힘",
+	"report_reason_spam": "스팸 / 광고",
+	"report_reason_minor": "미성년자 사용자",
+	"report_reason_nsfw": "건전한 방에서 부적절한 콘텐츠",
+	"report_reason_scam": "사기 / 피싱",
+	"report_reason_hate": "혐오 발언",
+	"report_reason_other": "기타 위반 사항"
+}

@@ -1,0 +1,127 @@
+# Federation
+
+Users of one PureTalk instance can **visit** another: match with its people,
+join its lounges and play its games, while keeping their own account at home.
+
+```
+ your browser / Telegram ──► HOME instance ══ outbound WebSocket ══► HOST instance
+ (unchanged apps)            (e.g. Docker on a laptop)               (e.g. puretalk.chat)
+```
+
+## How it works
+
+1. The home server asks the host for a guest account for the user
+   (`POST /api/federation/v1/visit`, signed with the home server's Ed25519 key).
+2. The host creates (or reuses) a guest account and returns a token. To the
+   host, that guest is an ordinary web user, so matching, lounges, games, bots
+   and moderation need nothing special there. Its messages show the user's
+   home server (`Name 🌐home.example`).
+3. The home server connects to the host's `/api/ws` with that token, the same
+   protocol as the web app, and relays:
+   - host → user: messages, edits, deletes, buttons, reply keyboards, state.
+     These appear in the user's normal chat, web or Telegram, with message ids
+     mapped (`fed_msg_map`) so edits, replies and buttons keep working.
+   - user → host: messages, replies, button presses, web shell actions. Room
+     and matching REST calls are proxied too.
+4. `/home` (or the button) ends the visit; the host takes the guest out of
+   its chat or room.
+
+The host never connects back to the home server, so a home instance can run
+behind NAT. If the user's last web tab closes, the link drops, and the host
+handles it like any web user leaving; visits resume after a restart.
+
+## 1-on-1 across servers
+
+Visiting is for another server's rooms and games. 1-on-1 matching needs no
+visit: when nobody on your server fits, it asks the servers it federates
+with, and you can be matched with someone there while both of you stay home.
+
+1. Your server offers you to its peers (`POST /api/federation/v1/match/offer`)
+   with what matching needs (age, gender, NSFW, language, filters of a
+   targeted search) and how to show you (name, bio, country). People still
+   waiting are offered again every minute.
+2. A peer with someone fitting reserves them for 30 seconds and answers with
+   their profile. Your server takes you out of its queue only if you're still
+   searching, and confirms (`/match/confirm`); otherwise the reservation lapses.
+   Nobody is matched twice.
+3. Each side now has a *stand-in*: a local account for the person on the other
+   server, in an ordinary 1-on-1 with its own user, so the match card, /stop,
+   /next, ratings, translation and safety checks work as usual. Nothing is
+   sent to a stand-in itself; what you write goes to your partner's server
+   (`/chat/send`), which shows it to them as coming from you (`Name 🌐yourserver`).
+   Media goes as a URL (Telegram files through your server's signed proxy).
+   Commands are never run on the other server.
+4. When either side leaves, however it happens, the other server is told
+   (`/chat/end`) and your partner gets the usual "left" message.
+
+Replies thread on both sides: each message keeps the id its author's server
+gave it. A server offers someone to at most five random peers at a time, in
+parallel; the first fitting answer wins and the others are released.
+
+Blocks and "next" skips count across servers: someone you blocked or skipped
+keeps the same stand-in, so you aren't matched again, whichever side searches.
+A report about someone on another server is recorded here and also sent to
+their server (`POST /api/federation/v1/report`), which handles it with its own
+rules and staff, as a report from your stand-in there; it's only accepted about
+someone you actually chatted with.
+
+Edits and reactions aren't relayed yet (not within one server either).
+
+Works on Node and Cloudflare alike (plain signed HTTPS requests).
+
+## Finding and trusting servers
+
+A server is named after its address: the host (and port) of its
+`PUBLIC_BASE_URL`, e.g. `chat.example.com` or `203.0.113.5:8787`. An IP
+address works as well as a domain; a plain-`http` address works too, but its
+traffic isn't encrypted. Each server has an Ed25519 key pair created on first
+start (`kv_store.federation_key`) and signs every server-to-server request; the
+receiver checks the signature and a 5 minute time window.
+
+A signature alone doesn't prove a name, so before a server is trusted its
+address must serve the same name and key (`GET /api/federation/v1/server`).
+That's checked when a server introduces itself (`POST /api/federation/v1/hello`)
+and for every server learned from someone else, at its own address. A trusted
+server's key is pinned; a different key later is refused.
+
+The admin chooses the mode (admin panel → Federation):
+
+- **Open** (default): the server introduces itself to the seed servers
+  (`puretalk.chat`) and accepts servers that introduce themselves with a
+  checked address. Every 30 minutes it asks its peers for theirs (`GET
+  /api/federation/v1/peers`) and introduces itself to the new ones, so if A
+  knows B and B knows C, A and C get to know each other. Any server can be
+  blocked.
+- **Private**: only servers the admin adds by address, or approves when they
+  ask (a Telegram message to the admin and the Federation tab). Nothing is
+  learned from others, the server's peers aren't shared, and other servers
+  don't pass it on.
+
+Visitors trust their home server's word on age, gender and NSFW settings, so
+block servers you don't trust to verify them.
+
+## Configuration
+
+Everything can be done in the admin panel; these are the optional defaults.
+
+| Variable | Meaning |
+|---|---|
+| `FEDERATION_MODE` | `open` (default) or `private`, until the admin changes it in the panel |
+| `FEDERATION_SEEDS` | Where an open server starts, comma-separated (default `https://puretalk.chat`; empty for none) |
+| `FEDERATION_HOSTS` | Servers to always connect to, comma-separated, in either mode |
+| `FEDERATION_AUTO_APPROVE` | Server names accepted without approval, or `*` (testing) |
+| `FEDERATION_NAME` | Only if the name must differ from the address host; others check that they match, so normally leave it unset |
+| `FEDERATION=off` | Turn federation off |
+
+Visiting is available from Node servers (Docker/VPS) today. Cloudflare
+deployments can be hosts; acting as a home there needs an outbound socket per
+visiting user (a Durable Object) and is not built yet.
+
+## Not yet
+
+- Media uploaded on the home server reaches the host only if the host can load
+  it (`MEDIA_PUBLIC_URL` must be public and allowed by the host). GIFs from
+  Giphy work.
+- Telegram users who are visiting can't send Telegram photos, because the host
+  can't read the home bot's files.
+- The guest has its own coin wallet on the host.

@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Ostrzeżenie od Moderatora:</b>\nProszę przestrzegać zasad czatu (zakaz nękania, zakaz spamu), w przeciwnym razie zostaniesz trwale zbanowany.",
+	"msg_mod_ban_target": "⛔️ <b>Twoje konto zostało trwale zbanowane przez Moderatora.</b>",
+	"err_mod_denied_staff": "❌ Odmowa dostępu: Nie możesz banować członków personelu.",
+	"msg_mod_warn_toast": "✅ Ostrzeżenie wysłane do użytkownika.",
+	"msg_mod_ban_toast": "🔨 Użytkownik zbanowany i wyrzucony.",
+	"report_picker_title": "🚩 Zgłoś członka",
+	"report_picker_desc": "Kogo chcesz zgłosić? Wybierz użytkownika z poniższej listy:",
+	"btn_report": "🚩 Zgłoś",
+	"btn_report_member": "🚩 Zgłoś członka",
+	"report_menu_title": "🚩 <b>Złóż zgłoszenie</b>\nWybierz powód zgłoszenia tego użytkownika:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Nękanie",
+	"report_reason_spam": "Spam / Reklamy",
+	"report_reason_minor": "Użytkownik niepełnoletni",
+	"report_reason_nsfw": "NSFW w pokoju SFW",
+	"report_reason_scam": "Oszustwo / Phishing",
+	"report_reason_hate": "Mowa nienawiści",
+	"report_reason_other": "Inne naruszenie"
+}

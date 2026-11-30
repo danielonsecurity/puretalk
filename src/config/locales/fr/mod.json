@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Avertissement du Modérateur :</b>\nMerci de respecter les règles du chat (pas de harcèlement, pas de spam) sous peine d'être banni définitivement.",
+	"msg_mod_ban_target": "⛔️ <b>Votre compte a été banni définitivement par un Modérateur.</b>",
+	"err_mod_denied_staff": "❌ Accès Refusé : Vous ne pouvez pas bannir les membres du staff.",
+	"msg_mod_warn_toast": "✅ Avertissement envoyé à l'utilisateur.",
+	"msg_mod_ban_toast": "🔨 Utilisateur banni et expulsé.",
+	"report_picker_title": "🚩 Signaler un Membre",
+	"report_picker_desc": "Qui souhaitez-vous signaler ? Veuillez sélectionner un utilisateur dans la liste :",
+	"btn_report": "🚩 Signaler",
+	"btn_report_member": "🚩 Signaler un Membre",
+	"report_menu_title": "🚩 <b>Déposer un Signalement</b>\nSélectionnez un motif de signalement pour cet utilisateur :",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Harcèlement",
+	"report_reason_spam": "Spam / Pub",
+	"report_reason_minor": "Utilisateur mineur",
+	"report_reason_nsfw": "NSFW dans un salon SFW",
+	"report_reason_scam": "Arnaque / Phishing",
+	"report_reason_hate": "Discours haineux",
+	"report_reason_other": "Autre violation"
+}

@@ -1,0 +1,25 @@
+# Dependencies and builds
+node_modules/
+dist/
+.wrangler/
+coverage/
+
+# Your own configuration and data (never commit these)
+.env
+.env.*
+!.env.example
+wrangler.toml
+.dev.vars
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Editors and OS
+*~
+\#*#
+.#*
+.vscode/
+.idea/
+.DS_Store
+*.log

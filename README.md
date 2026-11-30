@@ -1,0 +1,77 @@
+# PureTalk
+
+Anonymous chat for communities, on **Telegram and the web**, with **federation**:
+anyone can run a PureTalk server, and servers join one network so people can
+visit each other's rooms and meet across servers.
+
+- **1-on-1 matching** with filters (age, gender, language, region), and rooms:
+  lounges, topics, regions, an optional 18+ section, parties and clubs.
+- **The same account on Telegram and the web**: log in with Telegram (through
+  your bot, no extra setup), email or Google.
+- **Events and a schedule**: plan a party or game night at a real time, RSVPs
+  and reminders.
+- **Room games**: Werewolf, Poker, Masquerade, Truth or Dare, an arcade, polls
+  and a betting vault.
+- **An in-app coin economy**: shop, tips, event prizes and clubs that earn.
+- **Telegram groups as PureTalk rooms**: add the bot to a group and it becomes
+  a room.
+- **Bots**: anyone can write one in a few lines of Python
+  ([puretalk-bots](https://github.com/danielonsecurity/puretalk-bots)).
+- **Moderation**: reports, jail, bans, a review queue, and a web admin panel
+  with every staff tool.
+- **24 languages**.
+
+The main server is **[puretalk.chat](https://puretalk.chat)**
+(Telegram: [@PureTalkChatBot](https://t.me/PureTalkChatBot)).
+
+## Run your own server
+
+The same code runs two ways. Pick one:
+
+| | **VPS (Docker or Node)** | **Cloudflare** |
+|---|---|---|
+| What you need | Any Linux server (1 vCPU, 1 GB RAM), a domain | A Cloudflare account and a domain on it |
+| Database | SQLite file (`./data`) | D1 |
+| Media | A folder, or any S3 store | R2 |
+| Realtime | In the Node process | Durable Objects |
+| Telegram | Webhook or long polling (works behind NAT) | Webhook |
+| Guide | **[docs/INSTALL.md](docs/INSTALL.md)** (step by step, ~30 min) | **[docs/DEPLOY.md](docs/DEPLOY.md)** |
+
+Either way you get the **setup wizard** in the browser: content (SFW only or
+SFW and 18+), rooms, joining the network, and Telegram. Reference for every
+setting: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md).
+
+## Repositories
+
+- **puretalk** (this one): the server (API, Telegram bot, federation, games).
+- **[puretalk-webapp](https://github.com/danielonsecurity/puretalk-webapp)**:
+  the web app (React). The Docker image builds it in; on Cloudflare it runs
+  on Pages.
+- **[puretalk-bots](https://github.com/danielonsecurity/puretalk-bots)**: the
+  Python library for writing bots.
+
+## Federation
+
+Servers find each other through [puretalk.chat](https://puretalk.chat) (or any
+server you add), and people visit other servers as themselves; see
+[docs/FEDERATION.md](docs/FEDERATION.md). A server can also stay private.
+
+## Development
+
+Node 22.12 or newer.
+
+```sh
+npm ci
+npm test                 # the whole server against an in-memory database and a fake Telegram
+npm run start:node       # a local server on :8787 (data in ./data)
+```
+
+How the code is organised: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Writing bots: [docs/BOTS.md](docs/BOTS.md). Contributions:
+[CONTRIBUTING.md](CONTRIBUTING.md). Security issues:
+[SECURITY.md](SECURITY.md).
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). If you run a modified PureTalk server for other
+people, share your changes with them.

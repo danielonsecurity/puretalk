@@ -1,0 +1,285 @@
+// Bots: anyone verified can create and run their own, over the web protocol.
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { createHarness, BOT_TOKEN } from './harness.js';
+
+let h;
+beforeEach(async () => {
+	h = await createHarness();
+});
+afterEach(async () => {
+	await h.close();
+});
+
+/** Connects a bot by token the way an external program would (via the in-memory hub). */
+async function connectBot(userId) {
+	const events = [];
+	h.hub.add(userId, { send: (s) => events.push(JSON.parse(s)) });
+	const { handleWebFrame } = await import('../src/platform/web/inbound.js');
+	const frame = (f) => handleWebFrame(h.env, userId, f, h.ctx, (e) => events.push(e)).then(() => h.settle());
+	return { events, frame, texts: () => events.filter((e) => e.type === 'message').map((e) => e.message.text || '') };
+}
+
+describe('creating bots', () => {
+	it('lets a verified user create bots with /newbot, up to a limit, and manage them', async () => {
+		const owner = await h.webUser({ profile: { nickname: 'Builder' } });
+		await owner.text('/newbot WeatherBot');
+		const created = owner.lastBot().text;
+		expect(created).toMatch(/WeatherBot is ready/);
+		const token = created.match(/bot_[0-9a-f]{32}/)[0];
+		const botId = created.match(/ID: ([0-9a-f-]{36})/)[1];
+		const { sessionUserId } = await import('../src/index.js');
+		expect(await sessionUserId(h.env, token)).toBe(botId);
+
+		await owner.text('/newbot Two');
+		await owner.text('/newbot Three');
+		await owner.text('/newbot Four');
+		expect(owner.lastBot().text).toMatch(/maximum number of bots/);
+		await owner.text('/newbot PureTalk Official');
+		expect(owner.lastBot().text).toMatch(/reserved/);
+
+		await owner.text('/mybots');
+		expect(owner.lastBot().text).toMatch(/WeatherBot[\s\S]*Two[\s\S]*Three/);
+
+		// New token: the old one stops working.
+		await owner.text(`/bottoken ${botId}`);
+		const fresh = owner.lastBot().text.match(/bot_[0-9a-f]{32}/)[0];
+		expect(await sessionUserId(h.env, token)).toBe(null);
+		expect(await sessionUserId(h.env, fresh)).toBe(botId);
+
+		// Someone else can't touch it.
+		const other = await h.webUser();
+		await other.text(`/deletebot ${botId}`);
+		expect(other.lastBot().text).toMatch(/not your bot/);
+
+		await owner.text(`/deletebot ${botId}`);
+		expect(owner.lastBot().text).toMatch(/deleted/);
+		expect(await sessionUserId(h.env, fresh)).toBe(null);
+	});
+
+	it('refuses unverified accounts', async () => {
+		const guest = await h.webUser({ registered: false });
+		await guest.text('/newbot Sneaky');
+		expect(guest.lastBot().text).toMatch(/Verify your account/);
+	});
+
+	it('gives a bot its owner’s age and NSFW setting', async () => {
+		const { createUserBot } = await import('../src/platform/bots/index.js');
+		const { getUser } = await import('../src/core/user.js');
+		const teen = await h.webUser({ age: 16 });
+		const adult = await h.webUser({ age: 30, nsfw: true });
+		const a = await createUserBot(h.env, await getUser(h.env, teen.id), 'TeenBot');
+		const b = await createUserBot(h.env, await getUser(h.env, adult.id), 'AdultBot');
+		expect((await getUser(h.env, a.userId)).profile.nsfwEnabled).toBeFalsy();
+		expect((await getUser(h.env, b.userId)).profile.nsfwEnabled).toBe(true);
+
+		// The teen's bot can't get into the NSFW Den.
+		const teenBot = await connectBot(a.userId);
+		await teenBot.frame({ type: 'action', data: 'join_lobby_global_nsfw_den' });
+		expect((await h.db.prepare('SELECT group_id FROM users WHERE id = ?').bind(a.userId).first()).group_id).not.toBe('global_nsfw_den');
+	});
+
+	it('keeps a bot in step when its owner turns NSFW on or off later', async () => {
+		const { createUserBot } = await import('../src/platform/bots/index.js');
+		const { getUser } = await import('../src/core/user.js');
+		const owner = await h.webUser({ age: 28, nsfw: false });
+		const made = await createUserBot(h.env, await getUser(h.env, owner.id), 'TetrisDen');
+		const bot = await connectBot(made.userId);
+		const room = async () => (await h.db.prepare('SELECT group_id FROM users WHERE id = ?').bind(made.userId).first()).group_id;
+		const updateProfile = async (body) => {
+			const { handleApiRequest } = await import('../src/handlers/api/auth.js');
+			const res = await handleApiRequest(
+				new Request('https://puretalk.test/api/profile/update', {
+					method: 'POST',
+					headers: { Authorization: `Bearer ${owner.session}`, 'Content-Type': 'application/json' },
+					body: JSON.stringify(body),
+				}),
+				h.env,
+				h.ctx,
+			);
+			expect(res.status).toBe(200);
+			await h.settle();
+		};
+
+		await bot.frame({ type: 'action', data: 'join_lobby_global_nsfw_den' });
+		expect(await room()).not.toBe('global_nsfw_den');
+
+		// The owner turns NSFW on: the bot can go into the Den now, without being recreated.
+		await updateProfile({ nsfwEnabled: true });
+		expect((await getUser(h.env, made.userId)).profile.nsfwEnabled).toBe(true);
+		await new Promise((r) => setTimeout(r, 850)); // the router ignores a second join within 800 ms
+		await bot.frame({ type: 'action', data: 'join_lobby_global_nsfw_den' });
+		expect(await room()).toBe('global_nsfw_den');
+
+		// And off again: the bot leaves the 18+ room.
+		await updateProfile({ nsfwEnabled: false });
+		expect((await getUser(h.env, made.userId)).profile.nsfwEnabled).toBeFalsy();
+		expect(await room()).not.toBe('global_nsfw_den');
+		const inDen = await h.db.prepare("SELECT 1 FROM room_members WHERE user_id = ? AND room_id = 'global_nsfw_den'").bind(made.userId).first();
+		expect(inDen).toBeFalsy();
+	});
+
+	it('has a REST API for the same', async () => {
+		const owner = await h.webUser();
+		const worker = (await import('../src/index.js')).default;
+		const call = (method, path, body) =>
+			worker.fetch(
+				new Request(`https://puretalk.test${path}`, {
+					method,
+					headers: { Authorization: `Bearer ${owner.session}`, 'Content-Type': 'application/json' },
+					body: body ? JSON.stringify(body) : undefined,
+				}),
+				h.env,
+				h.ctx,
+			);
+		const created = await (await call('POST', '/api/bots', { name: 'RestBot' })).json();
+		expect(created.token).toMatch(/^bot_/);
+		expect((await (await call('GET', '/api/bots')).json()).bots.map((b) => b.name)).toEqual(['RestBot']);
+		const rotated = await (await call('POST', `/api/bots/${created.id}/token`)).json();
+		expect(rotated.token).not.toBe(created.token);
+		expect((await call('DELETE', `/api/bots/${created.id}`)).status).toBe(200);
+		expect((await call('POST', `/api/bots/${created.id}/token`)).status).toBe(404);
+	});
+});
+
+describe('running bots', () => {
+	it('joins a lounge and chats with Telegram and web users, labelled as a bot', async () => {
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const { userId } = await createBot(h.env, { name: 'EchoBot' });
+		const bot = await connectBot(userId);
+
+		const tg = await h.telegramUser(3330010);
+		await tg.click('join_lobby_global_sfw_lounge');
+		const web = await h.webUser();
+		const { dispatchCallback } = await import('../src/handlers/api/dispatch.js');
+		await dispatchCallback(h.env, web.id, 'join_lobby_global_sfw_lounge');
+		await bot.frame({ type: 'action', data: 'join_lobby_global_sfw_lounge' });
+
+		await web.text('ping bot');
+		expect(bot.texts().some((t) => /ping bot/.test(t))).toBe(true);
+
+		await bot.frame({ type: 'send', client_id: 'b1', text: 'pong from bot' });
+		expect(web.botMessages().some((m) => /🤖/.test(m.text) && /EchoBot/.test(m.text) && /pong from bot/.test(m.text))).toBe(true);
+		expect(tg.calls('sendMessage').some((c) => /🤖/.test(c.body.text) && /pong from bot/.test(c.body.text))).toBe(true);
+	});
+
+	it('shows bots as bots in /who and the web member list, after the people', async () => {
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const { userId } = await createBot(h.env, { name: 'QuizBot' });
+		const bot = await connectBot(userId);
+		const tg = await h.telegramUser(3330020, { nickname: 'Tina' });
+		await tg.click('join_lobby_global_sfw_lounge');
+		const web = await h.webUser({ profile: { nickname: 'Wes' } });
+		const { dispatchCallback } = await import('../src/handlers/api/dispatch.js');
+		await dispatchCallback(h.env, web.id, 'join_lobby_global_sfw_lounge');
+		await bot.frame({ type: 'action', data: 'join_lobby_global_sfw_lounge' });
+
+		await tg.click('group_who');
+		const who = tg.calls('sendMessage').concat(tg.calls('editMessageText')).at(-1).body;
+		expect(who.text).toMatch(/People: <b>2<\/b> · 🤖 Bots: <b>1<\/b>/); // Telegram's list includes the viewer
+		expect(who.text).toMatch(/🤖 <b>QuizBot<\/b> <i>\(bot\)<\/i>/);
+		expect(who.text.indexOf('Wes')).toBeLessThan(who.text.indexOf('QuizBot'));
+		expect(who.reply_markup.inline_keyboard.flat().some((b) => b.text === '🤖 QuizBot')).toBe(true);
+
+		const { handleApiRequest } = await import('../src/handlers/api/auth.js');
+		const res = await handleApiRequest(new Request('https://puretalk.test/api/rooms/roster', { headers: { Authorization: `Bearer ${web.session}` } }), h.env, h.ctx);
+		const { roster } = await res.json();
+		expect(roster.map((m) => [m.name, !!m.isBot])).toEqual([
+			['Tina', false],
+			['QuizBot', true],
+		]);
+
+		const card = await handleApiRequest(
+			new Request(`https://puretalk.test/api/rooms/member?targetId=${userId}`, { headers: { Authorization: `Bearer ${web.session}` } }),
+			h.env,
+			h.ctx,
+		);
+		expect((await card.json()).cardData.target.isBot).toBe(true);
+	});
+
+	it('keeps bots out of random 1-on-1 matching', async () => {
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const { userId } = await createBot(h.env, { name: 'Lonely' });
+		const bot = await connectBot(userId);
+		await bot.frame({ type: 'action', data: 'search_global' });
+		expect((await h.db.prepare('SELECT state FROM users WHERE id = ?').bind(userId).first()).state).not.toBe('searching');
+		expect(bot.events.some((e) => e.type === 'callback_answer' && /cannot use random/.test(e.text))).toBe(true);
+	});
+
+	it('is not swept out of rooms for inactivity', async () => {
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const { userId } = await createBot(h.env, { name: 'Sleepy' });
+		const bot = await connectBot(userId);
+		await bot.frame({ type: 'action', data: 'join_lobby_global_sfw_lounge' });
+		await h.db.prepare('UPDATE users SET last_action_ts = 1 WHERE id = ?').bind(userId).run();
+		const { sweepInactiveRoomMembers } = await import('../src/core/groups.js');
+		await sweepInactiveRoomMembers(h.env, BOT_TOKEN);
+		expect((await h.db.prepare('SELECT group_id FROM users WHERE id = ?').bind(userId).first()).group_id).toBe('global_sfw_lounge');
+	});
+
+	it('still supports built-in bots that run inside the server', async () => {
+		const { BUILTIN, runBuiltinBots } = await import('../src/platform/bots/index.js');
+		const seen = [];
+		BUILTIN.testkind = {
+			name: 'Inside',
+			async tick(bot) {
+				await bot.action('join_lobby_global_sfw_lounge');
+			},
+			async onEvents(_bot, events) {
+				seen.push(...events);
+			},
+		};
+		try {
+			await runBuiltinBots(h.env);
+			const row = await h.db.prepare("SELECT user_id FROM bots WHERE kind = 'testkind'").first();
+			expect((await h.db.prepare('SELECT group_id FROM users WHERE id = ?').bind(row.user_id).first()).group_id).toBe('global_sfw_lounge');
+			expect(seen.some((e) => e.type === 'message')).toBe(true);
+		} finally {
+			delete BUILTIN.testkind;
+		}
+	});
+});
+
+describe('what bots see', () => {
+	it('gets the text exactly as typed, even from premium users (who get ✨ styling)', async () => {
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const { userId } = await createBot(h.env, { name: 'Matcher' });
+		const bot = await connectBot(userId);
+		await bot.frame({ type: 'action', data: 'join_lobby_global_sfw_lounge' });
+		const vip = await h.telegramUser(3330099, { nickname: 'Vip' });
+		await h.db.prepare('UPDATE users SET is_premium = 1, premium_until = ? WHERE id = ?').bind(Date.now() + 86400000, vip.id).run();
+		await vip.click('join_lobby_global_sfw_lounge');
+		await new Promise((r) => setTimeout(r, 850));
+		await vip.text('!hangman');
+		const got = bot.events.filter((e) => e.type === 'message').map((e) => e.message).find((m) => m.meta?.kind === 'relay');
+		expect(got.text).toMatch(/✨/);
+		expect(got.meta.text).toBe('!hangman');
+	});
+});
+
+describe('bots in Truth or Dare', () => {
+	it('when the bottle lands on a bot, PureTalk picks for it and asks it in the room; its answer goes to the room', async () => {
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const { userId } = await createBot(h.env, { name: 'Melissa' });
+		const bot = await connectBot(userId);
+		await bot.frame({ type: 'action', data: 'join_lobby_global_sfw_lounge' });
+		const dan = await h.telegramUser(7301, { nickname: 'Dan' });
+		await dan.click('join_lobby_global_sfw_lounge');
+		await h.db.prepare('UPDATE users SET coins = 500, last_action_ts = ? WHERE id IN (?, ?)').bind(Date.now(), dan.id, userId).run();
+		const { getRoom, saveRoom } = await import('../src/lib/db.js');
+		const meta = await getRoom(h.env, 'global_sfw_lounge');
+		meta.lastVictimId = dan.id; // so it lands on the bot
+		await saveRoom(h.env, 'global_sfw_lounge', meta);
+
+		await new Promise((r) => setTimeout(r, 850)); // taps within 800 ms of the join are ignored
+		await dan.click('game_spin');
+		await h.settle();
+		const ask = bot.events.filter((e) => e.type === 'message' && e.message.meta?.kind === 'relay' && /Spin the bottle/.test(e.message.meta?.sender?.name || '')).at(-1);
+		expect(ask).toBeTruthy();
+		expect(ask.message.meta.text).toMatch(/^Melissa, (truth|dare): /);
+		expect(ask.message.meta.room_id).toBe('global_sfw_lounge');
+		expect(dan.calls('sendMessage').some((c) => /Melissa/.test(c.body.text || '') && /(Truth|Dare)/i.test(c.body.text || ''))).toBe(true);
+
+		await bot.frame({ type: 'send', client_id: 'a1', text: 'My answer: pineapple pizza.', reply_to: ask.message.message_id });
+		expect(dan.calls('sendMessage').some((c) => /pineapple pizza/.test(c.body.text || ''))).toBe(true);
+	});
+});

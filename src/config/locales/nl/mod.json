@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Moderatorwaarschuwing:</b>\nHoud je aan de chatregels (geen intimidatie, geen spam) anders word je permanent verbannen.",
+	"msg_mod_ban_target": "⛔️ <b>Je account is permanent verbannen door een moderator.</b>",
+	"err_mod_denied_staff": "❌ Toegang geweigerd: Je kunt geen stafleden verbannen.",
+	"msg_mod_warn_toast": "✅ Waarschuwing verzonden naar gebruiker.",
+	"msg_mod_ban_toast": "🔨 Gebruiker verbannen en verwijderd.",
+	"report_picker_title": "🚩 Meld een lid",
+	"report_picker_desc": "Wie wil je melden? Selecteer een gebruiker uit de onderstaande lijst:",
+	"btn_report": "🚩 Melden",
+	"btn_report_member": "🚩 Lid melden",
+	"report_menu_title": "🚩 <b>Een melding indienen</b>\nSelecteer een reden voor het melden van deze gebruiker:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Intimidatie",
+	"report_reason_spam": "Spam / Reclame",
+	"report_reason_minor": "Minderjarige gebruiker",
+	"report_reason_nsfw": "NSFW in SFW-kamer",
+	"report_reason_scam": "Oplichting / Phishing",
+	"report_reason_hate": "Haatzaaien",
+	"report_reason_other": "Andere overtreding"
+}

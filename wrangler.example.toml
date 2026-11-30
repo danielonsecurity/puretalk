@@ -1,0 +1,71 @@
+# PureTalk on Cloudflare (Workers + D1 + R2 + Durable Objects). See docs/DEPLOY.md.
+#
+#   cp wrangler.example.toml wrangler.toml   (wrangler.toml is git-ignored: it holds your ids)
+#
+# Replace every <...> below. Secrets (BOT_TOKEN, WEBHOOK_SECRET, RESEND_API_KEY, ...)
+# go in with `wrangler secret put NAME`, never in this file.
+name = "puretalk"
+main = "src/index.js"
+compatibility_date = "2024-09-01"
+workers_dev = true
+
+# This server's public address: federation (its name and identity), links in
+# emails and cross-server media. Media keeps its own domain (R2).
+[vars]
+PUBLIC_BASE_URL = "https://<chat.example.com>"
+WEBAPP_URL = "https://<chat.example.com>"
+MEDIA_PUBLIC_URL = "https://<media.example.com>"
+# Shown to people on other servers choosing where to visit (optional).
+# INSTANCE_DESCRIPTION = "A friendly place for ..."
+
+# wrangler kv namespace create KV
+[[kv_namespaces]]
+binding = "KV"
+id = "<kv namespace id>"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+# Workers AI (optional: message translation and the AI bots).
+[ai]
+binding = "AI"
+
+# Timers: events, reminders, games, cleanup.
+[triggers]
+crons = ["* * * * *"]
+
+# wrangler d1 create puretalk-db
+[[d1_databases]]
+binding = "DB"
+database_name = "puretalk-db"
+database_id = "<d1 database id>"
+
+# The API runs on your domain under /api (the web app, on Cloudflare Pages, is
+# served from the same domain). Drop these to use the workers.dev address only.
+[[routes]]
+pattern = "<chat.example.com>/api/*"
+zone_name = "<example.com>"
+
+# One hub per web user; holds that user's WebSockets and, while they visit
+# another server, the link to it (see src/objects/UserHub.js). The class keeps
+# the name LoungeRoom for existing deployments.
+[[durable_objects.bindings]]
+name = "USER_HUB"
+class_name = "LoungeRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LoungeRoom"]
+
+# Cloudflare Email Routing for verification emails (optional; or use RESEND_API_KEY).
+[[send_email]]
+name = "SEND_EMAIL"
+
+# wrangler r2 bucket create puretalk-media   (uploaded photos and videos)
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "puretalk-media"

@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Babala ng Moderator:</b>\nMangyaring sundin ang mga alituntunin sa chat (bawal ang pangha-harass, bawal ang spam) o permanenteng maba-ban ang iyong account.",
+	"msg_mod_ban_target": "⛔️ <b>Ang iyong account ay permanenteng na-ban ng isang Moderator.</b>",
+	"err_mod_denied_staff": "❌ Access Denied: Hindi mo pwedeng i-ban ang staff members.",
+	"msg_mod_warn_toast": "✅ Naipadala na ang babala sa user.",
+	"msg_mod_ban_toast": "🔨 Na-ban at na-kick na ang user.",
+	"report_picker_title": "🚩 I-report ang isang Member",
+	"report_picker_desc": "Sino ang gusto mong i-report? Mangyaring pumili ng user mula sa listahan sa ibaba:",
+	"btn_report": "🚩 I-report",
+	"btn_report_member": "🚩 I-report ang Member",
+	"report_menu_title": "🚩 <b>Mag-file ng Report</b>\nPumili ng dahilan sa pag-report sa user na ito:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Pangha-harass",
+	"report_reason_spam": "Spam / Ads",
+	"report_reason_minor": "Underage na User",
+	"report_reason_nsfw": "NSFW sa SFW na Room",
+	"report_reason_scam": "Scam / Phishing",
+	"report_reason_hate": "Hate Speech",
+	"report_reason_other": "Ibang Paglabag"
+}

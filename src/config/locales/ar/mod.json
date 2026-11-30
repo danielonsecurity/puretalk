@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>تحذير من المشرف:</b>\nيرجى اتباع قواعد الدردشة (لا للمضايقات، لا للرسائل المزعجة) وإلا سيتم حظرك نهائياً.",
+	"msg_mod_ban_target": "⛔️ <b>لقد تم حظر حسابك نهائياً بواسطة المشرف.</b>",
+	"err_mod_denied_staff": "❌ تم رفض الوصول: لا يمكنك حظر أعضاء الإدارة.",
+	"msg_mod_warn_toast": "✅ تم إرسال التحذير للمستخدم.",
+	"msg_mod_ban_toast": "🔨 تم حظر المستخدم وطرده.",
+	"report_picker_title": "🚩 الإبلاغ عن عضو",
+	"report_picker_desc": "من تود الإبلاغ عنه؟ يرجى اختيار مستخدم من القائمة أدناه:",
+	"btn_report": "🚩 إبلاغ",
+	"btn_report_member": "🚩 الإبلاغ عن عضو",
+	"report_menu_title": "🚩 <b>تقديم بلاغ</b>\nاختر سبباً للإبلاغ عن هذا المستخدم:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "مضايقة",
+	"report_reason_spam": "رسائل مزعجة / إعلانات",
+	"report_reason_minor": "مستخدم تحت السن القانوني",
+	"report_reason_nsfw": "محتوى غير لائق في غرفة عامة",
+	"report_reason_scam": "احتيال / تصيد",
+	"report_reason_hate": "خطاب كراهية",
+	"report_reason_other": "مخالفة أخرى"
+}

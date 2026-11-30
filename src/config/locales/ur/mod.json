@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>ناظم (Moderator) کی تنبیہ:</b>\nبراہ کرم چیٹ کے قوانین کی پابندی کریں (ہراساں کرنا اور سپیم منع ہے) ورنہ آپ پر مستقل پابندی لگا دی جائے گی۔",
+	"msg_mod_ban_target": "⛔️ <b>ناظم کی جانب سے آپ کے اکاؤنٹ پر مستقل پابندی لگا دی گئی ہے۔</b>",
+	"err_mod_denied_staff": "❌ رسائی ممنوع: آپ عملے کے ارکان پر پابندی نہیں لگا سکتے۔",
+	"msg_mod_warn_toast": "✅ صارف کو تنبیہ بھیج دی گئی۔",
+	"msg_mod_ban_toast": "🔨 صارف پر پابندی لگا کر نکال دیا گیا۔",
+	"report_picker_title": "🚩 ممبر کی رپورٹ کریں",
+	"report_picker_desc": "آپ کس کی رپورٹ کرنا چاہیں گے؟ براہ کرم نیچے دی گئی فہرست سے صارف منتخب کریں:",
+	"btn_report": "🚩 رپورٹ",
+	"btn_report_member": "🚩 ممبر رپورٹ کریں",
+	"report_menu_title": "🚩 <b>رپورٹ درج کریں</b>\nاس صارف کی رپورٹ کرنے کی وجہ منتخب کریں:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "ہراساں کرنا",
+	"report_reason_spam": "سپیم / اشتہارات",
+	"report_reason_minor": "کم عمر صارف",
+	"report_reason_nsfw": "عام کمرے میں فحش مواد",
+	"report_reason_scam": "دھوکہ دہی / فشنگ",
+	"report_reason_hate": "نفرت انگیز گفتگو",
+	"report_reason_other": "دیگر خلاف ورزی"
+}

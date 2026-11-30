@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Moderator Warning:</b>\nPlease follow the chat rules (no harassment, no spam) or you will be permanently banned.",
+	"msg_mod_ban_target": "⛔️ <b>Your account has been permanently banned by a Moderator.</b>",
+	"err_mod_denied_staff": "❌ Access Denied: You cannot ban staff members.",
+	"msg_mod_warn_toast": "✅ Warning sent to user.",
+	"msg_mod_ban_toast": "🔨 User banned and kicked.",
+	"report_picker_title": "🚩 Report a Member",
+	"report_picker_desc": "Who would you like to report? Please select a user from the list below:",
+	"btn_report": "🚩 Report",
+	"btn_report_member": "🚩 Report Member",
+	"report_menu_title": "🚩 <b>File a Report</b>\nSelect a reason for reporting this user:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Harassment",
+	"report_reason_spam": "Spam / Ads",
+	"report_reason_minor": "Underage User",
+	"report_reason_nsfw": "NSFW in SFW Room",
+	"report_reason_scam": "Scam / Phishing",
+	"report_reason_hate": "Hate Speech",
+	"report_reason_other": "Other Violation"
+}

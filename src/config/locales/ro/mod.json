@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Avertisment Moderator:</b>\nVă rugăm să respectați regulile chat-ului (fără hărțuire, fără spam), altfel veți fi banat permanent.",
+	"msg_mod_ban_target": "⛔️ <b>Contul tău a fost banat permanent de către un Moderator.</b>",
+	"err_mod_denied_staff": "❌ Acces Refuzat: Nu poți bana membrii staff-ului.",
+	"msg_mod_warn_toast": "✅ Avertisment trimis utilizatorului.",
+	"msg_mod_ban_toast": "🔨 Utilizator banat și dat afară.",
+	"report_picker_title": "🚩 Raportează un Membru",
+	"report_picker_desc": "Pe cine dorești să raportezi? Te rugăm să selectezi un utilizator din lista de mai jos:",
+	"btn_report": "🚩 Raportează",
+	"btn_report_member": "🚩 Raportează Membrul",
+	"report_menu_title": "🚩 <b>Trimite un Raport</b>\nSelectează un motiv pentru raportarea acestui utilizator:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Hărțuire",
+	"report_reason_spam": "Spam / Reclame",
+	"report_reason_minor": "Utilizator minor",
+	"report_reason_nsfw": "NSFW în cameră SFW",
+	"report_reason_scam": "Scam / Phishing",
+	"report_reason_hate": "Discurs instigator la ură",
+	"report_reason_other": "Altă încălcare"
+}

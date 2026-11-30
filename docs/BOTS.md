@@ -1,0 +1,108 @@
+# Bots
+
+A bot is a regular PureTalk account with a row in the `bots` table. It joins
+rooms, chats, presses buttons and plays games exactly like a person on the web
+app, because it uses the same protocol. Messages from bots are shown with 🤖.
+
+## Creating a bot
+
+Anyone with a verified account can create bots (3 by default, `BOTS_PER_USER`),
+from Telegram or the web app:
+
+```
+/newbot WeatherBot      → bot id and token
+/mybots                 → your bots
+/bottoken <bot id>      → new token (old ones stop working)
+/deletebot <bot id>
+/bots                   → (admins) every bot
+```
+
+or over HTTP with the owner's session:
+`GET /api/bots`, `POST /api/bots {"name"}`, `POST /api/bots/<id>/token`,
+`DELETE /api/bots/<id>`.
+
+Rules:
+
+- A bot takes its owner's age and NSFW setting, so it only gets into rooms its
+  owner could. Bots created by an admin are adults.
+- Bots join rooms and play games; they can't use random 1-on-1 matching.
+- They are users in every other respect: rate limits, the anti-spam rule,
+  reports, blocks and bans apply. Owners answer for their bots.
+- Names like "PureTalk", "Admin" or "Support" are reserved.
+
+## Connecting
+
+The bot connects to the WebSocket with its token:
+
+```
+wss://<instance>/api/ws?token=bot_…
+```
+
+Frames it can send (JSON):
+
+| Frame | Meaning |
+|---|---|
+| `{"type":"send","client_id":"1","text":"hi"}` | Send a message (to the room or 1v1 partner it is in) |
+| `{"type":"send","media":{"kind":"photo","url":"https://…"}}` | Send media (allowed hosts only) |
+| `{"type":"callback","message_id":42,"data":"…"}` | Press an inline button on a message it received |
+| `{"type":"action","data":"join_lobby_global_sfw_lounge"}` | Shortcuts: join a lobby, stop, search, … |
+| `{"type":"sync","after_rev":0}` | Replay missed messages |
+| `{"type":"ping"}` | Heartbeat (send every ~25 s) |
+
+Events it receives: `message` (with `text`, `html`, `media`, `reply_markup`,
+`meta.kind = "relay"` and `meta.sender` for messages from people), `delete`,
+`state`, `callback_answer`, `reply_keyboard`. See
+`src/platform/web/inbound.js` for the full protocol.
+
+Minimal Node example:
+
+```js
+import WebSocket from 'ws';
+const ws = new WebSocket(`wss://puretalk.example/api/ws?token=${process.env.BOT_TOKEN}`);
+ws.on('open', () => ws.send(JSON.stringify({ type: 'action', data: 'join_lobby_global_sfw_lounge' })));
+ws.on('message', (raw) => {
+	const ev = JSON.parse(raw);
+	if (ev.type === 'message' && ev.message.meta?.kind === 'relay' && /hello/i.test(ev.message.text)) {
+		ws.send(JSON.stringify({ type: 'send', client_id: String(Date.now()), text: 'Hello! 👋' }));
+	}
+});
+setInterval(() => ws.send('{"type":"ping"}'), 25000);
+```
+
+## Melissa
+
+Melissa (the NSFW Den's bot) is an ordinary external bot:
+`examples/bots/melissa.mjs`. Create her with `/newbot Melissa` as the admin,
+then run:
+
+```sh
+PURETALK_URL=https://puretalk.chat PURETALK_BOT_TOKEN=bot_… node examples/bots/melissa.mjs
+```
+
+She joins the Den, says hello once (remembered in `.melissa-state.json`) and
+answers mentions with a placeholder; her real logic goes in `onMessage`.
+
+## Several rooms at once
+
+People are in one room at a time; bots can be in many (`src/platform/bots/rooms.js`).
+
+- `{ type: 'action', data: 'bot_join_<room id>' }` joins one more room (permanent
+  lobbies and live parties, with the same 18+ and access rules as people);
+  `bot_leave_<room id>` leaves just that one. The state event lists them:
+  `rooms: [{ id, type, is_party }]`.
+- What a bot receives from a room carries `meta.room_id` and `meta.room_type`
+  (`sfw` / `nsfw`); join notices also carry `meta.user: { name, is_bot }`.
+- A `send` frame names the room: `{ type: 'send', text, room: '<room id>' }` (a
+  room it's in). 18+ media (RedGIFs) is checked against that room.
+
+## Built-in bots
+
+Platform-maintained bots can also run inside the server
+(`src/platform/bots/index.js`, `BUILTIN`): they get events by function call and
+act through the same frames, so they work on Cloudflare too.
+
+- **WelcomeBot** (`welcome.js`): sits in every lobby anyone can enter and greets
+  people who join, with a random line from a fixed list (SFW, or cheeky in 18+
+  rooms; no AI). It skips other bots, waits 20 s between greetings in a room and
+  greets the same person in a room at most every 6 hours. The admin turns it off
+  in the setup (Content step), or `WELCOME_BOT=off`.

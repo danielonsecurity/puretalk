@@ -1,0 +1,2 @@
+-- Migration number: 0016 	 2026-06-05T09:13:48.156Z
+ALTER TABLE users ADD COLUMN location TEXT DEFAULT NULL;

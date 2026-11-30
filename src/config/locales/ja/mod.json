@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>モデレーターからの警告:</b>\nチャットのルール（嫌がらせ禁止、スパム禁止）に従ってください。従わない場合は永久追放となります。",
+	"msg_mod_ban_target": "⛔️ <b>あなたのアカウントはモデレーターによって永久に停止されました。</b>",
+	"err_mod_denied_staff": "❌ アクセス拒否: スタッフメンバーを停止させることはできません。",
+	"msg_mod_warn_toast": "✅ ユーザーに警告を送信しました。",
+	"msg_mod_ban_toast": "🔨 ユーザーを停止し、キックしました。",
+	"report_picker_title": "🚩 メンバーを通報",
+	"report_picker_desc": "誰を通報しますか？以下のリストからユーザーを選択してください：",
+	"btn_report": "🚩 通報",
+	"btn_report_member": "🚩 メンバーを通報",
+	"report_menu_title": "🚩 <b>通報を行う</b>\nこのユーザーを通報する理由を選択してください：",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "嫌がらせ",
+	"report_reason_spam": "スパム / 広告",
+	"report_reason_minor": "未成年のユーザー",
+	"report_reason_nsfw": "SFWルームでの不適切な内容",
+	"report_reason_scam": "詐欺 / フィッシング",
+	"report_reason_hate": "ヘイトスピーチ",
+	"report_reason_other": "その他の違反"
+}

@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Cảnh báo từ Quản trị viên:</b>\nVui lòng tuân thủ nội quy chat (không quấy rối, không spam) nếu không bạn sẽ bị khóa tài khoản vĩnh viễn.",
+	"msg_mod_ban_target": "⛔️ <b>Tài khoản của bạn đã bị Quản trị viên khóa vĩnh viễn.</b>",
+	"err_mod_denied_staff": "❌ Truy cập bị từ chối: Bạn không thể khóa tài khoản của nhân viên hệ thống.",
+	"msg_mod_warn_toast": "✅ Đã gửi cảnh báo cho người dùng.",
+	"msg_mod_ban_toast": "🔨 Người dùng đã bị khóa và mời ra khỏi phòng.",
+	"report_picker_title": "🚩 Báo cáo thành viên",
+	"report_picker_desc": "Bạn muốn báo cáo ai? Vui lòng chọn người dùng từ danh sách dưới đây:",
+	"btn_report": "🚩 Báo cáo",
+	"btn_report_member": "🚩 Báo cáo thành viên",
+	"report_menu_title": "🚩 <b>Gửi báo cáo</b>\nChọn lý do báo cáo người dùng này:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Quấy rối",
+	"report_reason_spam": "Spam / Quảng cáo",
+	"report_reason_minor": "Người dùng chưa đủ tuổi",
+	"report_reason_nsfw": "Nội dung người lớn trong phòng thông thường",
+	"report_reason_scam": "Lừa đảo / Phishing",
+	"report_reason_hate": "Ngôn từ thù ghét",
+	"report_reason_other": "Vi phạm khác"
+}

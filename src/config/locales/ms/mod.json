@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Amaran Moderator:</b>\nSila patuhi peraturan sembang (tiada gangguan, tiada spam) atau anda akan disekat secara kekal.",
+	"msg_mod_ban_target": "⛔️ <b>Akaun anda telah disekat secara kekal oleh Moderator.</b>",
+	"err_mod_denied_staff": "❌ Akses Disekat: Anda tidak boleh menyekat ahli staf.",
+	"msg_mod_warn_toast": "✅ Amaran dihantar kepada pengguna.",
+	"msg_mod_ban_toast": "🔨 Pengguna disekat dan ditendang.",
+	"report_picker_title": "🚩 Lapor Ahli",
+	"report_picker_desc": "Siapa yang ingin anda lapor? Sila pilih pengguna daripada senarai di bawah:",
+	"btn_report": "🚩 Lapor",
+	"btn_report_member": "🚩 Lapor Ahli",
+	"report_menu_title": "🚩 <b>Failkan Laporan</b>\nPilih sebab untuk melaporkan pengguna ini:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Gangguan",
+	"report_reason_spam": "Spam / Iklan",
+	"report_reason_minor": "Pengguna Bawah Umur",
+	"report_reason_nsfw": "NSFW dalam Bilik SFW",
+	"report_reason_scam": "Penipuan / Phishing",
+	"report_reason_hate": "Ucapan Kebencian",
+	"report_reason_other": "Pelanggaran Lain"
+}

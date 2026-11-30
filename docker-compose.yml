@@ -1,0 +1,29 @@
+# PureTalk: server + web app in one container. See docs/INSTALL.md.
+#
+#   git clone https://github.com/danielonsecurity/puretalk && git clone https://github.com/danielonsecurity/puretalk-webapp
+#   cd puretalk && cp .env.example .env   (edit it)
+#   docker compose up -d --build
+#
+# The web app is built from ../puretalk-webapp (next to this folder); change the
+# path below if it lives elsewhere. Data (database, uploads) is kept in ./data.
+services:
+  puretalk:
+    build:
+      context: .
+      target: full
+      additional_contexts:
+        webapp: ../puretalk-webapp
+      args:
+        VITE_GIPHY_API_KEY: ${VITE_GIPHY_API_KEY:-}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+    image: puretalk:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /app/data/puretalk.db
+      MEDIA_DIR: /app/data/media
+    ports:
+      # Only on localhost: put a reverse proxy with HTTPS in front (docs/INSTALL.md).
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ./data:/app/data

@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Moderatör Uyarısı:</b>\nLütfen sohbet kurallarına uyun (taciz yok, spam yok) aksi takdirde kalıcı olarak yasaklanacaksınız.",
+	"msg_mod_ban_target": "⛔️ <b>Hesabınız bir Moderatör tarafından kalıcı olarak yasaklandı.</b>",
+	"err_mod_denied_staff": "❌ Erişim Reddedildi: Görevli üyeleri yasaklayamazsınız.",
+	"msg_mod_warn_toast": "✅ Uyarı kullanıcıya gönderildi.",
+	"msg_mod_ban_toast": "🔨 Kullanıcı yasaklandı ve atıldı.",
+	"report_picker_title": "🚩 Üyeyi Rapor Et",
+	"report_picker_desc": "Kimi rapor etmek istersiniz? Lütfen aşağıdaki listeden bir kullanıcı seçin:",
+	"btn_report": "🚩 Rapor Et",
+	"btn_report_member": "🚩 Üyeyi Rapor Et",
+	"report_menu_title": "🚩 <b>Rapor Oluştur</b>\nBu kullanıcıyı rapor etmek için bir neden seçin:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Taciz",
+	"report_reason_spam": "Spam / Reklam",
+	"report_reason_minor": "Reşit Olmayan Kullanıcı",
+	"report_reason_nsfw": "SFW Odada NSFW İçerik",
+	"report_reason_scam": "Dolandırıcılık / Kimlik Avı",
+	"report_reason_hate": "Nefret Söylemi",
+	"report_reason_other": "Diğer İhlal"
+}

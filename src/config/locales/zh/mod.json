@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>版主警告：</b>\n请遵守聊天规则（禁止骚扰，禁止垃圾消息），否则你将被永久封禁。",
+	"msg_mod_ban_target": "⛔️ <b>你的账号已被版主永久封禁。</b>",
+	"err_mod_denied_staff": "❌ 拒绝访问：你不能封禁管理人员。",
+	"msg_mod_warn_toast": "✅ 警告已发送给用户。",
+	"msg_mod_ban_toast": "🔨 用户已被封禁并移出。",
+	"report_picker_title": "🚩 举报成员",
+	"report_picker_desc": "你想举报谁？请从下方列表中选择一名用户：",
+	"btn_report": "🚩 举报",
+	"btn_report_member": "🚩 举报成员",
+	"report_menu_title": "🚩 <b>提交举报</b>\n请选择举报该用户的理由：",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "骚扰",
+	"report_reason_spam": "垃圾消息 / 广告",
+	"report_reason_minor": "未成年用户",
+	"report_reason_nsfw": "在普通房间发布成人内容",
+	"report_reason_scam": "诈骗 / 钓鱼",
+	"report_reason_hate": "仇恨言论",
+	"report_reason_other": "其他违规行为"
+}

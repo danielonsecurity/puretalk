@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Advertencia del Moderador:</b>\nPor favor, sigue las reglas del chat (nada de acoso ni spam) o serás expulsado permanentemente.",
+	"msg_mod_ban_target": "⛔️ <b>Tu cuenta ha sido baneada permanentemente por un Moderador.</b>",
+	"err_mod_denied_staff": "❌ Acceso Denegado: No puedes banear a miembros del staff.",
+	"msg_mod_warn_toast": "✅ Advertencia enviada al usuario.",
+	"msg_mod_ban_toast": "🔨 Usuario baneado y expulsado.",
+	"report_picker_title": "🚩 Reportar a un Miembro",
+	"report_picker_desc": "¿A quién te gustaría reportar? Selecciona un usuario de la lista:",
+	"btn_report": "🚩 Reportar",
+	"btn_report_member": "🚩 Reportar Miembro",
+	"report_menu_title": "🚩 <b>Presentar un Reporte</b>\nSelecciona un motivo para reportar a este usuario:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Acoso",
+	"report_reason_spam": "Spam / Anuncios",
+	"report_reason_minor": "Usuario menor de edad",
+	"report_reason_nsfw": "NSFW en sala SFW",
+	"report_reason_scam": "Estafa / Phishing",
+	"report_reason_hate": "Discurso de odio",
+	"report_reason_other": "Otra infracción"
+}

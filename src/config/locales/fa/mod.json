@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>هشدار ناظر:</b>\nلطفاً قوانین چت را رعایت کنید (بدون ایجاد مزاحمت، بدون اسپم) در غیر این صورت برای همیشه مسدود خواهید شد.",
+	"msg_mod_ban_target": "⛔️ <b>حساب کاربری شما توسط ناظر برای همیشه مسدود شده است.</b>",
+	"err_mod_denied_staff": "❌ عدم دسترسی: شما نمی‌توانید کارکنان را مسدود کنید.",
+	"msg_mod_warn_toast": "✅ هشدار برای کاربر ارسال شد.",
+	"msg_mod_ban_toast": "🔨 کاربر مسدود و اخراج شد.",
+	"report_picker_title": "🚩 گزارش کاربر",
+	"report_picker_desc": "چه کسی را می‌خواهید گزارش کنید؟ لطفاً یک کاربر را از لیست زیر انتخاب کنید:",
+	"btn_report": "🚩 گزارش",
+	"btn_report_member": "🚩 گزارش عضو",
+	"report_menu_title": "🚩 <b>ثبت گزارش</b>\nدلیل گزارش این کاربر را انتخاب کنید:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "مزاحمت",
+	"report_reason_spam": "اسپم / تبلیغات",
+	"report_reason_minor": "کاربر زیر سن قانونی",
+	"report_reason_nsfw": "محتوای بزرگسال در اتاق معمولی",
+	"report_reason_scam": "کلاهبرداری / فیشینگ",
+	"report_reason_hate": "نفرت‌پراکنی",
+	"report_reason_other": "سایر تخلفات"
+}

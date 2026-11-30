@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Avviso del Moderatore:</b>\nTi preghiamo di seguire le regole della chat (niente molestie, niente spam) o verrai bandito permanentemente.",
+	"msg_mod_ban_target": "⛔️ <b>Il tuo account è stato bandito permanentemente da un Moderatore.</b>",
+	"err_mod_denied_staff": "❌ Accesso Negato: Non puoi bandire i membri dello staff.",
+	"msg_mod_warn_toast": "✅ Avviso inviato all'utente.",
+	"msg_mod_ban_toast": "🔨 Utente bandito ed espulso.",
+	"report_picker_title": "🚩 Segnala un Membro",
+	"report_picker_desc": "Chi vorresti segnalare? Seleziona un utente dalla lista qui sotto:",
+	"btn_report": "🚩 Segnala",
+	"btn_report_member": "🚩 Segnala Membro",
+	"report_menu_title": "🚩 <b>Invia una Segnalazione</b>\nSeleziona un motivo per segnalare questo utente:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Molestie",
+	"report_reason_spam": "Spam / Pubblicità",
+	"report_reason_minor": "Utente minorenne",
+	"report_reason_nsfw": "NSFW in una stanza SFW",
+	"report_reason_scam": "Truffa / Phishing",
+	"report_reason_hate": "Incitamento all'odio",
+	"report_reason_other": "Altra violazione"
+}

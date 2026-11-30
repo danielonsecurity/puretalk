@@ -1,0 +1,20 @@
+{
+	"msg_mod_warn": "⚠️ <b>Moderator-Warnung:</b>\nBitte halte dich an die Chat-Regeln (keine Belästigung, kein Spam), andernfalls wirst du permanent gesperrt.",
+	"msg_mod_ban_target": "⛔️ <b>Dein Konto wurde von einem Moderator permanent gesperrt.</b>",
+	"err_mod_denied_staff": "❌ Zugriff verweigert: Du kannst keine Teammitglieder sperren.",
+	"msg_mod_warn_toast": "✅ Warnung an Nutzer gesendet.",
+	"msg_mod_ban_toast": "🔨 Nutzer gesperrt und entfernt.",
+	"report_picker_title": "🚩 Mitglied melden",
+	"report_picker_desc": "Wen möchtest du melden? Bitte wähle einen Nutzer aus der Liste aus:",
+	"btn_report": "🚩 Melden",
+	"btn_report_member": "🚩 Mitglied melden",
+	"report_menu_title": "🚩 <b>Meldung erstellen</b>\nWähle einen Grund für die Meldung dieses Nutzers:",
+	"btn_report_reason": "🚨 {reason}",
+	"report_reason_harass": "Belästigung",
+	"report_reason_spam": "Spam / Werbung",
+	"report_reason_minor": "Minderjährig",
+	"report_reason_nsfw": "NSFW in SFW-Raum",
+	"report_reason_scam": "Betrug / Phishing",
+	"report_reason_hate": "Hassrede",
+	"report_reason_other": "Anderer Verstoß"
+}

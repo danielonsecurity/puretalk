@@ -1,0 +1,4 @@
+-- Migration number: 0015 	 2026-06-05T08:13:44.346Z
+ALTER TABLE users ADD COLUMN pending_party TEXT DEFAULT NULL;
+ALTER TABLE users ADD COLUMN pending_shoutout_text TEXT DEFAULT NULL;
+ALTER TABLE users ADD COLUMN pending_payload TEXT DEFAULT NULL;
