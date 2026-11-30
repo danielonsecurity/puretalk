@@ -314,7 +314,10 @@ export async function callTelegram(method, body, token, env) {
 				return null;
 			}
 
-			console.warn(`[TG FETCH CRASH] ${e.message} (Attempt ${attempt + 1}/${MAX_RETRIES + 1}).`);
+			// "fetch failed" alone says nothing: the cause says why (DNS, no IPv6 route, a firewall...).
+			const c = e.cause || {};
+			const why = [c.code, c.syscall, c.address && `${c.address}${c.port ? `:${c.port}` : ''}`, c.message && c.message !== e.message ? c.message : null].filter(Boolean).join(' ');
+			console.warn(`[TG FETCH CRASH] ${method}: ${e.message}${why ? ` (${why})` : ''} (Attempt ${attempt + 1}/${MAX_RETRIES + 1}). This server can't reach api.telegram.org: check its DNS, IPv6 and firewall.`);
 			if (attempt < MAX_RETRIES) {
 				await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
 				continue;

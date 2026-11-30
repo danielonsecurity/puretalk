@@ -64,6 +64,7 @@ async function hostUser(age = 25) {
 	const send = (f) => ws.send(JSON.stringify(f));
 	return {
 		id: auth.user_id,
+		session: auth.session_id,
 		events,
 		ws,
 		say: (text) => send({ type: 'send', client_id: String(Math.random()), text }),
@@ -162,6 +163,42 @@ describe('visiting another instance', () => {
 		await settle();
 		expect(alice.botMessages().some((m) => /anyone still here/.test(m.text))).toBe(false);
 		bob.ws.close();
+	});
+
+	it("member lists include visitors on both sides, and a visitor's list refreshes when someone joins", async () => {
+		const alice = await h.webUser({ profile: { nickname: 'AliceHome' } });
+		await visit(alice);
+		const bob = await hostUser();
+		bob.action('join_lobby_global_sfw_lounge');
+		await waitFor(() => bob.events.some((e) => e.type === 'state' && e.state === 'in_group'));
+		await alice.frame({ type: 'action', data: 'join_lobby_global_sfw_lounge' });
+		await waitFor(async () => {
+			await settle();
+			return alice.events.some((e) => e.type === 'state' && e.state === 'in_group');
+		});
+		const rosterOf = async (base, session) =>
+			(await (await fetch(`${base}/api/rooms/roster`, { headers: { Authorization: `Bearer ${session}` } })).json()).roster || [];
+		const names = (r) => r.map((m) => m.name || m.nickname || m.displayName || JSON.stringify(m).slice(0, 40));
+		// The host lists the visitor.
+		let last = [];
+		await waitFor(async () => (last = await rosterOf(host.url, bob.session)).some((m) => m.name === 'AliceHome'), 8000, () => JSON.stringify(last));
+		// The visitor's list (through home) lists the host's people.
+		const worker = (await import('../src/index.js')).default;
+		const homeRoster = async () => {
+			const res = await worker.fetch(new Request('http://home.test/api/rooms/roster', { headers: { Authorization: `Bearer ${alice.session}` } }), h.env, h.ctx);
+			return (await res.json()).roster || [];
+		};
+		expect((await homeRoster()).map((m) => m.id)).toContain(bob.id)
+		// Someone else joins on the host: the visitor gets the join notice (the web reloads its list on it).
+		const carol = await hostUser();
+		carol.action('join_lobby_global_sfw_lounge');
+		await waitFor(async () => {
+			await settle();
+			return alice.events.some((e) => e.type === 'message' && e.message.meta?.room_event === 'join');
+		}, 8000, () => JSON.stringify(alice.events.filter((e) => e.type === 'message').map((e) => [e.message.text?.slice(0, 40), e.message.meta?.room_event])));
+		expect((await homeRoster()).map((m) => m.id)).toEqual(expect.arrayContaining([bob.id, carol.id]));
+		bob.ws.close();
+		carol.ws.close();
 	});
 
 	it('matches a home user 1-on-1 with a host user and relays the chat', async () => {

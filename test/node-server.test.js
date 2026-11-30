@@ -17,6 +17,8 @@ beforeAll(async () => {
 		BOT_TOKEN: '1:node-test',
 		TELEGRAM_MODE: 'off',
 		ADMIN_ID: '1',
+		FEDERATION_SEEDS: '', // never introduce a test server to the real puretalk.chat
+		RUN_CRON_ON_START: '0',
 	});
 	app = await startServer({ env, port: 0, host: '127.0.0.1' });
 	base = `http://127.0.0.1:${app.port}`;
