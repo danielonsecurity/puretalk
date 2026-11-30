@@ -15,19 +15,21 @@ You end up with:
                                                              └─ ./data (SQLite, uploads)
 ```
 
+PureTalk is published as a ready image, `ghcr.io/danielonsecurity/puretalk`
+(amd64 and arm64: also a Raspberry Pi or an ARM VPS), so nothing is built on
+your server.
+
 ## 1. What you need
 
 - **A Linux server** with a public IP: 1 vCPU and 1 GB RAM are plenty for a
   small community (Debian 12 / Ubuntu 24.04 used below).
 - **A domain or subdomain** you can point at it, e.g. `chat.example.com`.
-- **Docker Engine with the Compose and Buildx plugins.** Docker's own packages
-  include both; the build uses named build contexts, so the old builder alone is
-  not enough (`docker buildx version` must work).
+- **Docker with Compose**:
   ```sh
   curl -fsSL https://get.docker.com | sh
   sudo usermod -aG docker $USER      # log out and in again
   ```
-- **Optional:** a Telegram bot token (step 9) and an email provider for account
+- **Optional:** a Telegram bot token (step 8) and an email provider for account
   verification: [Resend](https://resend.com) (an API key and a verified domain)
   or any SMTP mailbox.
 
@@ -44,31 +46,29 @@ If the domain is on Cloudflare with the orange-cloud proxy, set the SSL/TLS
 mode to **Full (strict)**: Caddy gets a real certificate, and Cloudflare shows
 error 526 until it has one (usually a minute after the first start).
 
-## 3. Get the code
+## 3. Get the configuration
 
-The server and the web app are two repositories, cloned next to each other
-(the build expects `../puretalk-webapp`):
+Two files are all you need:
 
 ```sh
-sudo mkdir -p /srv/puretalk && sudo chown $USER /srv/puretalk && cd /srv/puretalk
-git clone https://github.com/danielonsecurity/puretalk
-git clone https://github.com/danielonsecurity/puretalk-webapp
-cd puretalk
+mkdir -p ~/puretalk && cd ~/puretalk
+curl -fsSLO https://raw.githubusercontent.com/danielonsecurity/puretalk/main/docker-compose.yml
+curl -fsSL  https://raw.githubusercontent.com/danielonsecurity/puretalk/main/.env.example -o .env
+chmod 600 .env
 ```
+
+(Or `git clone https://github.com/danielonsecurity/puretalk` and use the files
+in it.)
 
 ## 4. Configure
 
-```sh
-cp .env.example .env
-```
-
-Edit `.env`. For a public instance with email verification, these are the lines
+Edit `.env`. For a public server with email verification, these are the lines
 that matter (everything else can stay as it is):
 
 ```ini
+DOMAIN=chat.example.com
 PUBLIC_BASE_URL=https://chat.example.com
 WEBAPP_URL=https://chat.example.com
-TRUST_PROXY=1
 
 # Signs upload and media links. Generate once and keep it:  openssl rand -hex 32
 MEDIA_SIGNING_KEY=<random hex>
@@ -78,65 +78,49 @@ EMAIL_PROVIDER=resend
 RESEND_API_KEY=re_...
 EMAIL_FROM=PureTalk <noreply@example.com>
 # ... or SMTP: EMAIL_PROVIDER=smtp, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS
-# ... or none (private instances only): EMAIL_VERIFICATION=off
+# ... or none (private servers only): EMAIL_VERIFICATION=off
 ```
 
-The database and media paths are set in `docker-compose.yml` (`./data`); leave
-`DATABASE_PATH` and `MEDIA_DIR` out of `.env`. Rooms, SFW/18+ and Telegram are
-set up in the browser later (step 8).
+Rooms, SFW/18+, GIFs, the network and Telegram are set up in the browser
+later (step 7). Keep `.env` private: it holds your keys.
 
-Keep `.env` private (`chmod 600 .env`): it holds your keys.
+Everything the server stores lives in `./data` next to these files: the SQLite
+database, uploaded media and the server's federation key (keep it: other
+servers know yours by it). The container creates the folder and gives it to its
+unprivileged user (uid 1000) by itself.
 
-## 5. Data folder
-
-Everything the instance stores lives in `./data`: the SQLite database, uploaded
-media and the server's federation key (keep it: other servers know yours by it).
-Nothing to do here: the container creates the folder if needed and gives it to
-the app's unprivileged user (uid 1000) when it starts.
-
-## 6. Build and start
+## 5. Start, with HTTPS
 
 ```sh
-docker compose up -d --build
+docker compose --profile https up -d
 docker compose logs -f          # Ctrl+C to stop watching
 ```
 
-The first build takes a few minutes. On first start the server creates the
-database and applies all migrations; you should see
-`[PURETALK] listening on port 8787`. Check it from the server:
+This starts PureTalk and [Caddy](https://caddyserver.com), which gets and
+renews a Let's Encrypt certificate for `DOMAIN` by itself. Open ports 80 and
+443 in your firewall (e.g. `sudo ufw allow 80,443/tcp`). On first start the
+server creates the database; you should see `[PURETALK] listening on port 8787`.
+Then visit `https://chat.example.com`: the web app should load.
+
+**Already running a proxy** (nginx, Caddy, Traefik) on this machine? Leave out
+`--profile https` (`docker compose up -d`): PureTalk listens on
+`127.0.0.1:8787` only, and your proxy points there. It must pass WebSockets on
+`/api/ws` and send `X-Forwarded-For`; see the nginx block in
+[SELF_HOSTING.md](SELF_HOSTING.md). A Caddyfile entry is just:
+
+```
+chat.example.com {
+	reverse_proxy 127.0.0.1:8787
+}
+```
+
+## 6. Check
 
 ```sh
 curl http://127.0.0.1:8787/api/health      # {"ok":true}
 ```
 
-The port is only open on `127.0.0.1`; the next step puts HTTPS in front.
-
-## 7. HTTPS with Caddy
-
-Caddy gets and renews Let's Encrypt certificates by itself and passes
-WebSockets through without extra configuration.
-
-```sh
-sudo apt install -y caddy
-sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
-chat.example.com {
-	reverse_proxy 127.0.0.1:8787
-	request_body {
-		max_size 55MB
-	}
-}
-EOF
-sudo systemctl reload caddy
-```
-
-Open ports 80 and 443 in your firewall (e.g. `sudo ufw allow 80,443/tcp`).
-Then visit `https://chat.example.com`: the web app should load.
-
-Using nginx or another proxy instead? See the nginx block in
-[SELF_HOSTING.md](SELF_HOSTING.md); it must forward the `Upgrade` header for
-`/api/ws` and send `X-Forwarded-For` (that is what `TRUST_PROXY=1` reads).
-
-## 8. Your admin account and the setup wizard
+## 7. Your admin account and the setup wizard
 
 Open `https://chat.example.com` and **sign up**. The first account on a new
 server becomes its admin automatically, so do this before you share the link.
@@ -155,7 +139,7 @@ After your profile, the **setup wizard** opens (it's also under *Setup* at
 3. **Network:** join the PureTalk network (recommended): your people can be
    matched with people on puretalk.chat and other servers and visit their
    rooms, and theirs can visit yours. It needs the public `https://` address
-   from step 7. The step shows whether puretalk.chat sees your server, and what
+   from step 5. The step shows whether puretalk.chat sees your server, and what
    to do if not.
 4. **Telegram** (optional): paste a bot token and the server sets everything
    up (next step).
@@ -172,7 +156,7 @@ docker compose exec puretalk puretalk-admin mod someone@example.com
 docker compose exec puretalk puretalk-admin remove someone@example.com
 ```
 
-## 9. Telegram bot (optional)
+## 8. Telegram bot (optional)
 
 A Telegram bot lets people use your server from Telegram as well as the web.
 A bot can only deliver its messages to one server, so create one for yours:
@@ -188,7 +172,7 @@ A bot can only deliver its messages to one server, so create one for yours:
    "Log in with Telegram" on the web works through the bot too, so there's
    nothing to set in BotFather (no `/setdomain`).
 
-This needs the public `https://` address from step 7. Prefer configuration
+This needs the public `https://` address from step 5. Prefer configuration
 files? Set the bot in `.env` instead (it then can't be changed from the web):
 
 ```ini
@@ -208,7 +192,7 @@ curl -s "https://api.telegram.org/bot$BOT_TOKEN/setWebhook" \
      -d url="$PUBLIC_BASE_URL/api/telegram" -d secret_token="$WEBHOOK_SECRET" -d drop_pending_updates=true
 ```
 
-## 10. Federation
+## 9. Federation
 
 Servers connect to each other so people can visit other servers' rooms (and,
 soon, be matched 1-on-1 across servers). Out of the box your server is in the
@@ -226,17 +210,25 @@ In the admin panel under *Federation* you can:
 Your server's name is its address (`chat.example.com`), and other servers
 check that it really is. Details: [FEDERATION.md](FEDERATION.md).
 
-## 11. Updating
+## 10. Updating
 
 ```sh
-cd /srv/puretalk/puretalk-webapp && git pull
-cd /srv/puretalk/puretalk && git pull
-docker compose up -d --build
+cd ~/puretalk
+docker compose pull && docker compose --profile https up -d
 ```
 
-New database migrations are applied on start. Take a backup first (next step).
+New database migrations are applied on start; take a backup first (next step).
+To stay on one release, set `PURETALK_VERSION=1.0` (for example) in `.env`; `latest`
+follows every release, `edge` follows the newest code.
 
-## 12. Backups
+**Building it yourself** (to run your own changes): clone `puretalk` and
+`puretalk-webapp` next to each other, then in `puretalk`:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.build.yml --profile https up -d --build
+```
+
+## 11. Backups
 
 Back up `./data`. For a consistent copy of the database while it runs:
 
@@ -256,11 +248,10 @@ links stop working.
 |---|---|
 | Container restarts, log says `isn't writable` | the container fixes `./data` itself when it starts as root; if you run it with `--user` or on a read-only mount, `sudo chown -R 1000:1000 data` |
 | Federation says the other server remembers a different key | your server got a new key (a fresh database): press **Retry** in *Setup → Network*; it's accepted once your https address serves it |
-| `unknown flag: --build-context` | Docker without Buildx: install Docker's packages (step 1) or `docker-buildx-plugin` |
-| Browser shows a certificate error, Cloudflare shows 526 | No certificate yet: check `journalctl -u caddy`, that DNS points here and ports 80/443 are open |
+| `unknown flag: --build-context` (building yourself) | Docker without Buildx: install Docker's packages (step 1) or `docker-buildx-plugin` |
+| Browser shows a certificate error, Cloudflare shows 526 | No certificate yet: check `docker compose logs caddy`, that DNS points here, `DOMAIN` is right and ports 80/443 are open |
 | The web app loads but never connects | The proxy doesn't pass WebSockets on `/api/ws` (Caddy does by default) |
-| Telegram bot doesn't answer | Connected in the wizard: press Connect again (it resets the webhook). Set in `.env`: `getWebhookInfo` shows the reason; the URL must be `PUBLIC_BASE_URL/` and `secret_token` must equal `WEBHOOK_SECRET` |
-| "Log in with Telegram" says the bot domain is invalid | Send `/setdomain` to @BotFather with your domain (step 9) |
+| Telegram bot doesn't answer | Connected in the wizard: press Connect again (it resets the webhook). Set in `.env`: `getWebhookInfo` shows the reason; the URL must be `PUBLIC_BASE_URL/api/telegram` and `secret_token` must equal `WEBHOOK_SECRET` |
 | Someone else became admin | They signed up first. Fix it from the command line: `puretalk-admin admin you@…` and `puretalk-admin remove them@…` |
 | Verification emails don't arrive | Check `docker compose logs` for the provider's answer; with Resend, `EMAIL_FROM` must be on a verified domain |
 | Federation tab shows an error for a server | It's unreachable, not a PureTalk server, or its `FEDERATION_NAME` doesn't match its address |

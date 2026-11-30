@@ -10,9 +10,12 @@ as a plain Node process on any VPS (step by step: [INSTALL.md](INSTALL.md)). Bot
 ## Quick start (Docker)
 
 ```sh
-cp .env.example .env      # set BOT_TOKEN, ADMIN_ID, PUBLIC_BASE_URL
-docker compose up -d
+cp .env.example .env      # set DOMAIN, PUBLIC_BASE_URL (Telegram can be set up in the browser)
+docker compose --profile https up -d      # the published image + Caddy for HTTPS
 ```
+
+The image is `ghcr.io/danielonsecurity/puretalk` (amd64, arm64). To build it
+yourself: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 ## Quick start (Node 22.12+)
 

@@ -37,6 +37,16 @@ The same code runs two ways. Pick one:
 | Telegram | Webhook or long polling (works behind NAT) | Webhook |
 | Guide | **[docs/INSTALL.md](docs/INSTALL.md)** (step by step, ~30 min) | **[docs/DEPLOY.md](docs/DEPLOY.md)** |
 
+On a VPS it's two files and one command, with the published image
+(`ghcr.io/danielonsecurity/puretalk`, amd64 and arm64):
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/danielonsecurity/puretalk/main/docker-compose.yml
+curl -fsSL  https://raw.githubusercontent.com/danielonsecurity/puretalk/main/.env.example -o .env
+nano .env                                  # DOMAIN, PUBLIC_BASE_URL, ...
+docker compose --profile https up -d       # PureTalk + HTTPS (Caddy)
+```
+
 Either way you get the **setup wizard** in the browser: content (SFW only or
 SFW and 18+), rooms, joining the network, and Telegram. Reference for every
 setting: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md).

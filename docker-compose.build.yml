@@ -1,0 +1,13 @@
+# Build the image yourself instead of using the published one, e.g. to run your
+# own changes. The web app comes from ../puretalk-webapp (clone it next to this
+# folder).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  puretalk:
+    image: puretalk:local
+    build:
+      context: .
+      target: full
+      additional_contexts:
+        webapp: ../puretalk-webapp

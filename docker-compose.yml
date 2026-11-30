@@ -1,29 +1,45 @@
 # PureTalk: server + web app in one container. See docs/INSTALL.md.
 #
-#   git clone https://github.com/danielonsecurity/puretalk && git clone https://github.com/danielonsecurity/puretalk-webapp
-#   cd puretalk && cp .env.example .env   (edit it)
-#   docker compose up -d --build
+#   cp .env.example .env            (edit it: at least PUBLIC_BASE_URL)
+#   docker compose up -d            the server, on 127.0.0.1:8787
+#   docker compose --profile https up -d
+#                                   ...plus Caddy: HTTPS for DOMAIN on ports 80/443
 #
-# The web app is built from ../puretalk-webapp (next to this folder); change the
-# path below if it lives elsewhere. Data (database, uploads) is kept in ./data.
+# Update: docker compose pull && docker compose up -d
+# Build from source instead: see docker-compose.build.yml.
+# Data (database, uploads, the server's federation key) is kept in ./data.
 services:
   puretalk:
-    build:
-      context: .
-      target: full
-      additional_contexts:
-        webapp: ../puretalk-webapp
-      args:
-        VITE_GIPHY_API_KEY: ${VITE_GIPHY_API_KEY:-}
-        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
-    image: puretalk:local
+    image: ghcr.io/danielonsecurity/puretalk:${PURETALK_VERSION:-latest}
     restart: unless-stopped
     env_file: .env
     environment:
       DATABASE_PATH: /app/data/puretalk.db
       MEDIA_DIR: /app/data/media
+      # Requests only arrive through the proxy (the port is on 127.0.0.1), so its client IPs are trusted.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
     ports:
-      # Only on localhost: put a reverse proxy with HTTPS in front (docs/INSTALL.md).
+      # Only on this machine: Caddy (below) or your own proxy adds HTTPS in front.
       - "127.0.0.1:8787:8787"
     volumes:
       - ./data:/app/data
+
+  # HTTPS with automatic Let's Encrypt certificates for DOMAIN (in .env).
+  # Only with --profile https; skip it if you already run nginx, Caddy or Traefik.
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    depends_on: [puretalk]
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to puretalk:8787
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
