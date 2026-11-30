@@ -4,7 +4,9 @@
 #   docker build --target server .    server only (API, Telegram, no web app)
 
 # --- Web app (built for this same origin: the API is wherever the page came from) ---
-FROM node:22-alpine AS webapp-build
+# Built once on the build machine's own CPU: the result is the same files for every
+# platform, and building it under emulation (arm64 on an amd64 runner) is very slow.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS webapp-build
 WORKDIR /web
 COPY --from=webapp package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
