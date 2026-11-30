@@ -234,7 +234,7 @@ Back up `./data`. For a consistent copy of the database while it runs:
 
 ```sh
 sudo apt install -y sqlite3
-sqlite3 data/puretalk.db ".backup data/backup-$(date +%F).db"
+sudo sqlite3 data/puretalk.db ".backup data/backup-$(date +%F).db"   # sudo: data/ belongs to the container's user (uid 1000)
 ```
 
 The database holds everything, including a Telegram bot token connected in the
