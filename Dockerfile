@@ -14,10 +14,9 @@ RUN npm ci --no-audit --no-fund
 COPY --from=webapp index.html vite.config.ts tsconfig*.json tailwind.config.js postcss.config.js ./
 COPY --from=webapp public ./public
 COPY --from=webapp src ./src
-# Optional build-time settings (they end up in the public JavaScript, so no secrets).
-ARG VITE_GIPHY_API_KEY=
-ARG VITE_GOOGLE_CLIENT_ID=
-RUN VITE_API_URL= VITE_GIPHY_API_KEY=$VITE_GIPHY_API_KEY VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID npx vite build --outDir /web/dist
+# Nothing server-specific is built in: the web app asks its server (GET /api/config,
+# /api/gifs) for the Google sign-in id and GIF search, so one image serves everyone.
+RUN VITE_API_URL= npx vite build --outDir /web/dist
 
 # --- Server ---
 FROM node:22-alpine AS server
