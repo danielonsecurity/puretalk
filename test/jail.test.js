@@ -152,4 +152,16 @@ describe('jail', () => {
 		const { imprison } = await import('../src/core/jail.js');
 		expect(await imprison(h.env, mod.id)).toMatchObject({ ok: false, error: 'staff' });
 	});
+
+	it("lists the jails in Telegram's room list for staff only, like the web", async () => {
+		const mod = await h.telegramUser(7100031);
+		const person = await h.telegramUser(7100032);
+		await h.db.prepare('UPDATE users SET is_mod = 1 WHERE id = ?').bind(mod.id).run();
+		const { getUser } = await import('../src/core/user.js');
+		const { enterableRooms } = await import('../src/ui/hub.js');
+		const ids = async (id) => (await enterableRooms(h.env, await getUser(h.env, id), 'en')).map((r) => r.id);
+		expect(await ids(mod.id)).toContain('sfw_jail');
+		expect(await ids(person.id)).not.toContain('sfw_jail');
+		expect(await ids(person.id)).not.toContain('nsfw_jail');
+	});
 });

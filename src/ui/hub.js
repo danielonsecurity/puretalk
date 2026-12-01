@@ -348,7 +348,9 @@ export async function enterableRooms(env, user, lang) {
 		)?.n || 0;
 	const out = [];
 	for (const l of PERMANENT_LOBBIES) {
-		if (/_jail/.test(l.id) || l.staffOnly) continue;
+		// Jails (and staff rooms) are for admins and mods only: the jails' canAccess
+		// says so, the same gate the web's room list uses.
+		if (l.staffOnly && !(user.isAdmin || user.isMod)) continue;
 		if (l.type === 'nsfw' && !user.profile?.nsfwEnabled) continue;
 		if (l.canAccess && !l.canAccess(user)) continue;
 		const lobbyKey = l.id.startsWith('lobby_') ? l.id : `lobby_${l.id}`;
