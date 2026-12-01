@@ -422,9 +422,30 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 		}
 	}
 
+	// RedGIFs searches by tag, and tags are mostly one word: "lap dance" finds nothing
+	// as "Lap Dance", so try it joined ("Lapdance"), then each word, longest first.
+	const RED_TRIES = 3;
+	function redTags(query) {
+		const words = query.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
+		if (!words.length) return [];
+		const tags = [titleCase(words.join(' '))];
+		if (words.length > 1) {
+			tags.push(titleCase(words.join('')));
+			tags.push(...[...words].sort((x, y) => y.length - x.length).map(titleCase));
+		}
+		return [...new Set(tags)].slice(0, RED_TRIES);
+	}
+
 	async function redgifs(query, where) {
 		if (!where.nsfw) return null;
-		const tag = titleCase(query); // searching by tag matches far better than free text
+		for (const tag of redTags(query)) {
+			const url = await redgifsTag(tag);
+			if (url) return url;
+		}
+		return null;
+	}
+
+	async function redgifsTag(tag) {
 		let hit = redCache.get(tag);
 		if (!hit || Date.now() - hit.at > RED_CACHE_MS) {
 			if (Date.now() < redPausedUntil) {
@@ -551,7 +572,7 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 		// People's messages in the room only: not ours, not menus, not other bots.
 		if (m.direction !== 'out' || m.meta?.kind !== 'relay' || m.meta?.scope !== 'group') return;
 		const label = m.meta?.sender?.name || '';
-		if (/🤖/.test(label)) return;
+		const fromBot = /🤖/.test(label);
 		const sender = plainName(label || 'Someone');
 		const where = { room: m.meta.room_id, nsfw: m.meta.room_type === 'nsfw' };
 		if (!where.room) return;
@@ -560,11 +581,12 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 		try {
 			if (text.startsWith(PREFIX)) {
 				const [word, ...rest] = text.slice(PREFIX.length).split(' ');
+				// Other bots may use the commands (room bots send reaction GIFs), never the trigger words.
 				if (['gif', 'red', 'nsfw'].includes(word.toLowerCase())) {
 					return await onCommand(where, word.toLowerCase(), rest.join(' ').trim(), userKey, sender, m.message_id);
 				}
 			}
-			await onChat(where, text);
+			if (!fromBot) await onChat(where, text);
 		} catch (e) {
 			console.error('error handling', JSON.stringify(text.slice(0, 40)), e.message);
 		}

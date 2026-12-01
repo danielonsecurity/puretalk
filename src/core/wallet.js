@@ -101,8 +101,19 @@ export async function noteBotSender(env, botId, msgId, userId, roomId = null, no
 		.catch(() => {});
 }
 
+// A room message is noted only once its delivery to the bot returns, so a quick bot
+// can ask to pay or charge its author before the note is written: look a few more times.
+const AUTHOR_RETRIES_MS = [150, 350, 750];
+
 async function authorOf(env, botId, msgId) {
-	return env.DB.prepare('SELECT user_id, room_id FROM bot_senders WHERE bot_id = ? AND msg_id = ?').bind(String(botId), Number(msgId)).first();
+	const find = () => env.DB.prepare('SELECT user_id, room_id FROM bot_senders WHERE bot_id = ? AND msg_id = ?').bind(String(botId), Number(msgId)).first();
+	let row = await find();
+	for (const ms of AUTHOR_RETRIES_MS) {
+		if (row) break;
+		await new Promise((r) => setTimeout(r, ms));
+		row = await find();
+	}
+	return row;
 }
 
 const cleanReason = (s) =>

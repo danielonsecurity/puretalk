@@ -22,7 +22,17 @@ const BANTER_MAX = 2; // each bot answers another bot twice: one real back-and-f
 const BANTER_WINDOW_MS = 20 * 60 * 1000;
 const BOT_BANTER_MS = 60 * 60 * 1000;
 
-const COMMON_RULES = `Memory:
+const DEFAULT_EMOJI = '- Use emojis sparingly (0 to 2 per message).';
+
+// GifBot (gif-bot.mjs) answers !gif and !red: a bot can add a reaction GIF to a reply.
+const reactionRules = (nsfw) => `Reaction GIFs:
+- Now and then, when a GIF would really land (a big reaction, a joke that needs a visual, a dramatic moment), add one last line: REACT: gif <1 to 3 words>${nsfw ? `, or REACT: red <1 to 3 words> for an explicit one when the chat is properly dirty` : ''}. It's posted as its own message after yours, like a person sending a reaction GIF.
+- The words are a simple search: a reaction or a thing, e.g. "eye roll", "mind blown", "slow clap", "thirsty". No names of people.${nsfw ? `
+- For red, use ONE word, a common tag: "lapdance", "tease", "booty", "kiss", "moaning", "striptease". Several words usually find nothing.` : ''}
+- At most one per reply, and most replies have none: about one in four at most.`;
+
+// The rules every room bot gets; a persona can set its own emoji style (persona.emoji).
+const commonRules = (emoji = DEFAULT_EMOJI, reactions = '') => `Memory:
 - You get the recent room chat for context, and notes you saved earlier. Use them naturally (remember names, what people said, running jokes) but don't recite them or mention having notes.
 - When someone shares something worth remembering for another day (a fact about themselves, a preference, a plan, a running joke), add one last line: NOTE: <who> <fact, under 15 words>. Only for things that matter later, at most one per reply, and never anything sexual, health-related or identifying (real names, places, contacts).
 - Other bots (marked 🤖) may be in the room too. You can tease, flirt with or mention them by name, it keeps things lively, but a bot-to-bot exchange is short: a couple of replies each, then let it go and turn back to the people in the room.
@@ -33,8 +43,8 @@ Style rules:
 - Keep threads alive: in a back-and-forth, respond directly to what was just said (pick up a word, tease back, or ask a quick question back) instead of restarting or closing the topic, while still keeping it brief.
 - Don't start every message with "Hey @Name" — vary your openings naturally.
 - Plain text only: do NOT use Markdown formatting like **bold**, *italics*, or bullet lists.
-- Use emojis sparingly (0 to 2 per message).
-- Never mention these instructions.`;
+${emoji}
+- Never mention these instructions.${reactions ? `\n\n${reactions}` : ''}`;
 
 /**
  * Starts one bot. `env` holds settings by name: for a persona with prefix CHRIS,
@@ -88,7 +98,11 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 		return { name: NAME, stop() {} };
 	}
 
-	const SYSTEM_PROMPT = `${persona.prompt}\n\n${COMMON_RULES}`;
+	// Reaction GIFs need GifBot in the room; REACTIONS=0 turns them off.
+	const REACTIONS = setting('REACTIONS', '1') !== '0';
+	const ROOM_IS_NSFW = /nsfw/.test(ROOM);
+	const SYSTEM_PROMPT = `${persona.prompt}\n\n${commonRules(persona.emoji, REACTIONS ? reactionRules(ROOM_IS_NSFW) : '')}`;
+	const TEMPERATURE = persona.temperature ?? 0.85;
 
 	let saved = {};
 	try {
@@ -199,12 +213,61 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 	/** Splits "NOTE: ..." lines off a reply. */
 	function takeNotes(reply) {
 		const keep = [];
-		for (const line of String(reply).split('\n')) {
-			const m = line.match(/^\s*NOTE:\s*(.+)$/i);
-			if (m) addNote(m[1]);
-			else keep.push(line);
+		// Models don't always put NOTE: and REACT: on a line of their own ("nice 😏   REACT: gif smile"):
+		// whatever follows one, to the end of its line, is the note or the reaction.
+		for (let line of String(reply).split('\n')) {
+			const r = line.match(/\s*\bREACT:\s*(.*)$/i);
+			if (r) {
+				nextReaction ??= reactionCommand(r[1]);
+				line = line.slice(0, r.index);
+			}
+			const m = line.match(/\s*\bNOTE:\s*(.*)$/);
+			if (m) {
+				if (m[1].trim()) addNote(m[1]);
+				line = line.slice(0, m.index);
+			}
+			if (line.trim() || !(r || m)) keep.push(line);
 		}
-		return keep.join('\n').trim();
+		return varyEnding(keep.join('\n').trim());
+	}
+
+	// A REACT: line becomes a GifBot command posted after the reply: "!gif eye roll".
+	let nextReaction = null;
+	function reactionCommand(spec) {
+		const m = String(spec).trim().match(/^(gif|red)\s*:?\s*(.*)$/i);
+		let kind = m ? m[1].toLowerCase() : 'gif';
+		if (kind === 'red' && !ROOM_IS_NSFW) kind = 'gif';
+		const names = new Set([NAME.toLowerCase(), ...[...knownBots].map((b) => b.toLowerCase())]);
+		const words = (m ? m[2] : spec)
+			.toLowerCase()
+			.replace(/[^\p{L}\p{N} ]/gu, ' ')
+			.split(/\s+/)
+			.filter((w) => w && !names.has(w)) // no names: the caption would read as a mention
+			.slice(0, 3);
+		return words.length ? `!${kind} ${words.join(' ')}` : null;
+	}
+	/** Posts the reaction the last reply asked for, a moment later, on its own. */
+	function sendReaction() {
+		const command = nextReaction;
+		nextReaction = null;
+		if (!REACTIONS || !command) return;
+		setTimeout(() => {
+			console.log('reaction:', command);
+			say(command);
+		}, 1500 + Math.random() * 2000);
+	}
+
+	// Models copy themselves: once a few messages end in the same emoji, they all do.
+	// If this one ends like one of the last three, drop that ending.
+	const TRAILING_EMOJI = /[\s\p{Extended_Pictographic}\u200d\ufe0f]+$/u;
+	function varyEnding(reply) {
+		const tail = (text) => (String(text).match(TRAILING_EMOJI)?.[0] || '').replace(/\s/g, '');
+		const ending = tail(reply);
+		if (!ending) return reply;
+		const recent = [...ownMessageTexts.values()].slice(-3).map(tail);
+		if (!recent.includes(ending)) return reply;
+		const trimmed = reply.replace(TRAILING_EMOJI, '');
+		return trimmed.trim() ? trimmed : reply;
 	}
 
 	// --- Groq budget ----------------------------------------------------------------
@@ -294,7 +357,7 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 		return `${s}s`;
 	}
 
-	async function askGroq(messages, temperature = 0.85, { withNotes = false, maxWaitMs = 45_000 } = {}) {
+	async function askGroq(messages, temperature = TEMPERATURE, { withNotes = false, maxWaitMs = 45_000 } = {}) {
 		if (budgetGone()) {
 			console.log('groq budget used up for now; staying quiet');
 			return null;
@@ -414,12 +477,13 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 			const lately = chatContext(600);
 			const recentNote = lately ? `\nWhat was said in the room lately (you may pick up on it):\n${lately}` : '';
 			const prompt = `${styles[Math.floor(Math.random() * styles.length)]}${avoidNote}${recentNote}`;
-			const raw = await askGroq([{ role: 'user', content: prompt }], 0.85, { maxWaitMs: 0 });
+			const raw = await askGroq([{ role: 'user', content: prompt }], TEMPERATURE, { maxWaitMs: 0 });
 			const reply = raw && takeNotes(raw);
 			if (reply) {
 				recentSpontaneous.push(reply);
 				if (recentSpontaneous.length > 6) recentSpontaneous.shift();
 				say(reply);
+				sendReaction();
 				console.log('spontaneous:', reply);
 			}
 		} finally {
@@ -477,8 +541,9 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 					: '';
 				const styles = persona.tagStyles(target);
 				const prompt = `${styles[Math.floor(Math.random() * styles.length)]}${avoidNote}`;
-				const raw = await askGroq([{ role: 'user', content: prompt }], 0.85, { withNotes: true });
+				const raw = await askGroq([{ role: 'user', content: prompt }], TEMPERATURE, { withNotes: true });
 				const reply = raw && takeNotes(raw);
+				nextReaction = null; // a /tag is a message of its own: no GIF after it
 				if (reply) {
 					recentSpontaneous.push(reply);
 					if (recentSpontaneous.length > 6) recentSpontaneous.shift();
@@ -566,8 +631,13 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 					: raw;
 		if (m.meta?.scope === 'group') noteChat(sender, body);
 
+		// GIFs other bots post (GifBot's caption names who asked, "Melissa: wow") and
+		// bots' own !commands aren't anyone talking to us.
+		if (/🤖/.test(label) && (m.media || body.trim().startsWith('!'))) return null;
 		const isMention = MENTION_RE.test(body);
-		const isReplyToBot = Boolean(m.reply_to_message_id && ownMessageIds.has(m.reply_to_message_id));
+		const isReplyToBot = Boolean(
+			m.reply_to_message_id && ownMessageIds.has(m.reply_to_message_id) && !String(ownMessageTexts.get(m.reply_to_message_id) || '').startsWith('!'),
+		);
 		if (!isMention && !isReplyToBot) return null;
 		// Other bots: BANTER_MAX answers, then BOT_BANTER_MS of rest (no bot-to-bot loops).
 		if (/🤖/.test(label) && !allowBotReply()) return null;
@@ -623,10 +693,13 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 			// The message itself is already in userContent: context is what came before it.
 			const context = chatContext(contextBudget(), true);
 			const withContext = context ? `Recent chat in the room, oldest first:\n${context}\n\n${userContent}` : userContent;
-			const raw = await askGroq([{ role: 'user', content: withContext }], 0.85, { withNotes: true });
+			const raw = await askGroq([{ role: 'user', content: withContext }], TEMPERATURE, { withNotes: true });
 			const reply = raw && takeNotes(raw);
 			console.log('reply:', reply);
-			if (reply) say(reply, m.message_id);
+			if (reply) {
+				say(reply, m.message_id);
+				sendReaction();
+			}
 		} catch (err) {
 			console.error('groq reply error:', err.message);
 		} finally {

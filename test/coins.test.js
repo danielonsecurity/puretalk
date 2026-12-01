@@ -198,8 +198,19 @@ describe('bots and coins', () => {
 		expect(await coins(player.id)).toBe(120);
 		expect((await frame({ type: 'pay', message_id: 999999, amount: 1 }))[0].error).toBe('unknown_message');
 
-		await owner.text(`/botwithdraw ${botId} 180`);
-		expect([await coins(owner.id), await coins(botId)]).toEqual([980, 0]);
+		// A quick bot pays before the server has noted who wrote the message: it waits for the note.
+		const note = await h.db.prepare('SELECT * FROM bot_senders WHERE bot_id = ? AND msg_id = ?').bind(botId, msg.message_id).first();
+		await h.db.prepare('DELETE FROM bot_senders WHERE bot_id = ? AND msg_id = ?').bind(botId, msg.message_id).run();
+		setTimeout(() => {
+			h.db.prepare('INSERT INTO bot_senders (bot_id, msg_id, user_id, room_id, created_at) VALUES (?, ?, ?, ?, ?)')
+				.bind(note.bot_id, note.msg_id, note.user_id, note.room_id, note.created_at)
+				.run();
+		}, 200);
+		expect((await frame({ type: 'pay', message_id: msg.message_id, amount: 10 }))[0]).toMatchObject({ type: 'pay_ok', coins: 170 });
+		expect(await coins(player.id)).toBe(130);
+
+		await owner.text(`/botwithdraw ${botId} 170`);
+		expect([await coins(owner.id), await coins(botId)]).toEqual([970, 0]);
 		await player.text(`/botwithdraw ${botId} 1`);
 		expect(player.lastText()).toMatch(/isn't one of your bots/);
 	});

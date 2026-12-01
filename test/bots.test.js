@@ -196,6 +196,22 @@ describe('running bots', () => {
 		expect((await card.json()).cardData.target.isBot).toBe(true);
 	});
 
+	it('lists a bot in /who in every room it is in, not only its current one', async () => {
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const { botJoin } = await import('../src/platform/bots/rooms.js');
+		const { userId } = await createBot(h.env, { name: 'TwoRoomBot' });
+		expect((await botJoin(h.env, userId, 'global_sfw_lounge', { home: true })).ok).toBe(true);
+		// Its current room is another one now (a Telegram group's admins added it there, say).
+		const { getUser, saveUser } = await import('../src/lib/db.js');
+		const u = await getUser(h.env, userId);
+		await saveUser(h.env, userId, { ...u, groupId: 'tg_n100200300' });
+		const tg = await h.telegramUser(3330030, { nickname: 'Lou' });
+		await tg.click('join_lobby_global_sfw_lounge');
+		await tg.click('group_who');
+		const who = tg.calls('sendMessage').concat(tg.calls('editMessageText')).at(-1).body;
+		expect(who.text).toMatch(/🤖 <b>TwoRoomBot<\/b>/);
+	});
+
 	it('keeps bots out of random 1-on-1 matching', async () => {
 		const { createBot } = await import('../src/platform/bots/index.js');
 		const { userId } = await createBot(h.env, { name: 'Lonely' });

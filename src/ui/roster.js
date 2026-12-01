@@ -35,7 +35,9 @@ export async function getGroupRosterData(env, viewerId, user, page = 1) {
 		if (mId === viewerId.toString()) continue;
 
 		const m = await getUser(env, mId);
-		if (m && m.groupId === user.groupId) {
+		// People are in one room at a time (their groupId); bots can be in several, and
+		// groupId is only their current one: for them the room's member list decides.
+		if (m && (m.groupId === user.groupId || bots.has(String(mId)))) {
 			const isGhost = m.ghostEnabled && (m.wallet?.isPremium || (m.ghostUntil || 0) > Date.now());
 			if (isGhost) continue;
 			const lastActiveVal = Math.max(m.lastActionTs || 0, m.lastActiveInGroupTs || 0);
