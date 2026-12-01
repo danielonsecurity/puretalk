@@ -393,14 +393,16 @@ export async function sendHubMenu(chatId, user, token, msgId = null) {
 
 	const rooms = (await enterableRooms(env, user, lang)).filter((r) => r.id !== user.groupId);
 	const total = rooms.filter((r) => r.category !== 'community').reduce((n, r) => n + r.count, 0);
-	const busy = rooms.filter((r) => r.count > 0).sort((a, b) => b.count - a.count).slice(0, 4);
+	const isJail = (r) => /_jail$/.test(r.id);
+	const busy = rooms.filter((r) => r.count > 0 && !isJail(r)).sort((a, b) => b.count - a.count).slice(0, 4);
 	const lounge = rooms.find((r) => r.id === 'global_sfw_lounge');
 	if (!busy.length && lounge) busy.push(lounge);
 
-	const buttons = chunkArray(
-		busy.map((r) => ({ text: `${r.emoji} ${short(r.name)}${r.count ? ` · ${r.count}` : ''}`, callback_data: r.join })),
-		2,
-	);
+	const button = (r) => ({ text: `${r.emoji} ${short(r.name)}${r.count ? ` · ${r.count}` : ''}`, callback_data: r.join });
+	const buttons = chunkArray(busy.map(button), 2);
+	// Staff always get the jails one tap away, busy or not (only staff have them in the list).
+	const jails = rooms.filter(isJail);
+	if (jails.length) buttons.push(jails.map(button));
 	buttons.push([
 		{ text: t(lang, 'btn_hub_all_rooms'), callback_data: 'hub_view_all' },
 		{ text: t(lang, 'btn_hub_parties'), callback_data: 'hub_view_parties' },

@@ -163,5 +163,11 @@ describe('jail', () => {
 		expect(await ids(mod.id)).toContain('sfw_jail');
 		expect(await ids(person.id)).not.toContain('sfw_jail');
 		expect(await ids(person.id)).not.toContain('nsfw_jail');
+
+		// And on the hub's front page, even when nobody is in jail.
+		await mod.click('start_group');
+		expect(mod.findButton('join_lobby_sfw_jail')).not.toBeNull();
+		await person.click('start_group');
+		expect(person.findButton('join_lobby_sfw_jail')).toBeNull();
 	});
 });
