@@ -384,6 +384,8 @@ export const JAIL_VOTES_REQUIRED = 3;
 export const JAIL_VOTE_EXPIRY_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 export const GROUP_INACTIVITY_KICK_MS = 2 * 24 * 60 * 60 * 1000; // 2 days
+// An external bot whose program hasn't been connected this long leaves its rooms (platform/bots).
+export const BOT_INACTIVITY_KICK_MS = 2 * 24 * 60 * 60 * 1000; // 2 days
 
 // Append these variables to src/config/constants.js:
 export const POKER_BUY_IN = 30;

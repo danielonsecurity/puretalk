@@ -31,7 +31,7 @@ export async function listBots(env, { fresh = false } = {}) {
 	const bots = new Map();
 	const owners = new Set();
 	try {
-		const { results } = await env.DB.prepare('SELECT user_id, kind, name, owner_id FROM bots').all();
+		const { results } = await env.DB.prepare('SELECT user_id, kind, name, owner_id, last_seen FROM bots').all();
 		for (const r of results || []) {
 			bots.set(String(r.user_id), r);
 			if (r.owner_id) owners.add(String(r.owner_id));
@@ -125,7 +125,7 @@ export async function createBot(env, { name, kind = 'external', ownerId = null, 
 
 /** Bots owned by a user. */
 export async function botsOf(env, ownerId) {
-	const { results } = await env.DB.prepare('SELECT user_id, kind, name, created_at FROM bots WHERE owner_id = ? ORDER BY created_at').bind(String(ownerId)).all();
+	const { results } = await env.DB.prepare('SELECT user_id, kind, name, created_at, last_seen FROM bots WHERE owner_id = ? ORDER BY created_at').bind(String(ownerId)).all();
 	return results || [];
 }
 
@@ -257,4 +257,90 @@ export async function runBuiltinBots(env) {
 			console.error(`[BOTS] ${kind} failed`, e?.stack || e);
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Heartbeat: bots whose program stopped running leave their rooms
+// ---------------------------------------------------------------------------
+//
+// An external bot is only alive while its program is connected. Every frame it
+// sends, and the socket keep-alive on both platforms (the Node server's pings,
+// the Cloudflare hub's alarm), call noteBotAlive, which writes bots.last_seen at
+// most every BEAT_WRITE_MS. A bot that stays silent but connected (one that only
+// answers when spoken to) is still alive. Built-in bots run inside the server and
+// Telegram groups' seats aren't programs, so neither is ever swept.
+
+export const BEAT_WRITE_MS = 5 * 60 * 1000;
+const beats = new Map(); // bot id -> when last_seen was last written (this process)
+
+/** Records that this account's program is connected, if it is an external bot. Cheap for people. */
+export async function noteBotAlive(env, userId, now = Date.now()) {
+	if (!userId) return false;
+	const bot = await getBot(env, userId);
+	if (bot?.kind !== 'external') return false;
+	const id = String(bot.user_id);
+	if (now - (beats.get(id) || 0) < BEAT_WRITE_MS) return true;
+	beats.set(id, now);
+	// Also throttled here: a hibernating Cloudflare hub forgets `beats` whenever it wakes.
+	await env.DB.prepare('UPDATE bots SET last_seen = ? WHERE user_id = ? AND (last_seen IS NULL OR last_seen < ?)')
+		.bind(now, id, now - BEAT_WRITE_MS)
+		.run();
+	return true;
+}
+
+/**
+ * Cron: external bots that haven't been connected for BOT_INACTIVITY_KICK_MS leave every
+ * room they are in, and their owner is told. A Telegram group's admins keep their choice
+ * (tg_group_bots), so once its program runs again the bot can join that group's room again.
+ * A jailed bot stays where it is: its sentence decides.
+ */
+export async function sweepSilentBots(env, token = env.BOT_TOKEN, now = Date.now()) {
+	const { BOT_INACTIVITY_KICK_MS } = await import('../../config/constants.js');
+	const { results } = await env.DB.prepare(
+		`SELECT b.user_id, b.name, b.owner_id FROM bots b
+		 WHERE b.kind = 'external' AND COALESCE(b.last_seen, b.created_at) < ?
+		   AND EXISTS (SELECT 1 FROM room_members rm WHERE rm.user_id = b.user_id)`,
+	)
+		.bind(now - BOT_INACTIVITY_KICK_MS)
+		.all();
+	if (!results?.length) return 0;
+
+	const { getUser, getJailSentence } = await import('../../lib/db.js');
+	const { botRooms, botLeave } = await import('./rooms.js');
+	const { sendMessageHTML } = await import('../../lib/telegram.js');
+	const { t } = await import('../../config/locales.js');
+	const { esc } = await import('../../lib/utils.js');
+	const days = Math.round(BOT_INACTIVITY_KICK_MS / (24 * 60 * 60 * 1000));
+	let swept = 0;
+	for (const b of results) {
+		const botId = String(b.user_id);
+		try {
+			if (await getJailSentence(env, botId)) continue;
+			const rooms = await botRooms(env, botId);
+			for (const roomId of rooms) await botLeave(env, botId, roomId);
+			swept++;
+			console.log(`[BOTS] ${botId} left ${rooms.length} room(s): not connected for ${days} days`);
+			const owner = b.owner_id ? await getUser(env, b.owner_id) : null;
+			if (owner) {
+				const lang = owner.profile?.botLang || 'en';
+				const text = t(lang, 'msg_bot_inactivity_kick', { name: esc(b.name), rooms: rooms.length, days });
+				await sendMessageHTML(String(b.owner_id), text, token).catch(() => {});
+			}
+		} catch (e) {
+			console.error('[BOTS] sweep failed for', botId, e?.message || e);
+		}
+	}
+	return swept;
+}
+
+/** For /mybots: is the bot's program running, or when was it last connected? */
+export function botStatus(lang, bot, now = Date.now(), tr) {
+	if (bot.kind !== 'external') return '';
+	const seen = Number(bot.last_seen) || 0;
+	if (!seen) return tr(lang, 'bot_status_never');
+	// Written at most every BEAT_WRITE_MS while connected: within two of those it is running.
+	if (now - seen < 2 * BEAT_WRITE_MS + 60000) return tr(lang, 'bot_status_running');
+	const h = Math.floor((now - seen) / 3600000);
+	const ago = h < 1 ? `${Math.max(1, Math.floor((now - seen) / 60000))}m` : h < 48 ? `${h}h` : `${Math.floor(h / 24)}d`;
+	return tr(lang, 'bot_status_seen', { ago });
 }

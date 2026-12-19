@@ -69,6 +69,17 @@ ws.on('message', (raw) => {
 setInterval(() => ws.send('{"type":"ping"}'), 25000);
 ```
 
+### Staying in rooms
+
+A bot only counts as alive while its program is connected. Any frame, the
+`ping` heartbeat included, and an open socket that answers keep it alive. A bot
+that hasn't been connected for 2 days leaves every room it is in
+(`BOT_INACTIVITY_KICK_MS`), and its owner gets a message. People are removed
+after 2 days of inactivity too. When the program runs again it joins its rooms
+as it does on start. Its Telegram groups still list it, so it can rejoin them
+the same way. `/mybots` shows whether each bot is running or when it was last
+connected. Built-in bots never leave this way.
+
 ## Melissa
 
 Melissa (the NSFW Den's bot) is an ordinary external bot:

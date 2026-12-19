@@ -216,7 +216,11 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 		// Models don't always put NOTE: and REACT: on a line of their own ("nice 😏   REACT: gif smile"):
 		// whatever follows one, to the end of its line, is the note or the reaction.
 		for (let line of String(reply).split('\n')) {
-			const r = line.match(/\s*\bREACT:\s*(.*)$/i);
+			// Models sometimes rename the tag (Chris: "ROAST: eye roll"): a line that is only an
+			// all-caps label and a few words is a reaction too, never chat.
+			const r =
+				line.match(/\s*\bREACT(?:ION)?:\s*(.*)$/i) ||
+				(!/^\s*NOTE:/.test(line) && line.match(/^\s*[A-Z][A-Z_ ]{1,14}:\s*((?:\S+\s*){1,6})$/));
 			if (r) {
 				nextReaction ??= reactionCommand(r[1]);
 				line = line.slice(0, r.index);

@@ -329,6 +329,7 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 		clearTimeout(goneTimers.get(userId));
 		goneTimers.delete(userId);
 		ws.isAlive = true;
+		ws.userId = userId;
 		ws.on('pong', () => (ws.isAlive = true));
 		const sink = { send: (s) => ws.readyState === ws.OPEN && ws.send(s) };
 		hub.add(userId, sink);
@@ -364,12 +365,15 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 	});
 
 	// Drop sockets whose browser vanished without closing them (sleeping phone, lost network).
+	// A bot whose socket still answers is running (platform/bots, noteBotAlive).
+	const { noteBotAlive } = await import('../bots/index.js');
 	const heartbeat = setInterval(() => {
 		for (const ws of wss.clients) {
 			if (!ws.isAlive) {
 				ws.terminate();
 				continue;
 			}
+			track(noteBotAlive(env, ws.userId).catch(() => {}));
 			ws.isAlive = false;
 			ws.ping();
 		}

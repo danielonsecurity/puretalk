@@ -37,6 +37,11 @@ export async function botJoin(env, botId, roomId, { home = false } = {}) {
 	if (!(await isBot(env, botId))) return { ok: false, error: 'not_a_bot' };
 	const user = await getUser(env, botId);
 	if (!user) return { ok: false, error: 'no_user' };
+	// A jailed bot stays in its jail room like anyone else. (Letting it join here would only last
+	// until its next message, when enforceJail moves it back and drops all its rooms.) Once it
+	// is released its state changes and it rejoins its rooms itself.
+	const { getJailSentence } = await import('../../lib/db.js');
+	if (await getJailSentence(env, botId)) return { ok: false, error: 'jailed' };
 	if (await isInRoom(env, botId, roomId)) {
 		if (home && user.groupId !== roomId) {
 			user.groupId = roomId;

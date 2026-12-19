@@ -69,6 +69,35 @@ describe('bots in several rooms', () => {
 	});
 });
 
+describe('a jailed bot', () => {
+	it('stays in jail until released, then goes back to its rooms', async () => {
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const { userId: bot } = await createBot(h.env, { name: 'GifBot', profile: { age: '25', nsfwEnabled: true, ageMin: 18 } });
+		const lounger = await h.webUser({ age: 30 });
+		await lounger.frame({ type: 'action', data: 'join_lobby_global_sfw_lounge' });
+		await frame(bot, { type: 'action', data: 'bot_join_global_sfw_lounge' });
+		await frame(bot, { type: 'action', data: 'bot_join_global_nsfw_den' });
+
+		const jail = await import('../src/core/jail.js');
+		expect((await jail.imprison(h.env, bot, { durationMs: 0, roomType: 'sfw' })).ok).toBe(true);
+		expect(await roomsOf(bot)).not.toContain('global_sfw_lounge');
+
+		// Its program keeps asking for its rooms: refused while the sentence lasts.
+		await frame(bot, { type: 'action', data: 'bot_join_global_sfw_lounge' });
+		expect(await roomsOf(bot)).not.toContain('global_sfw_lounge');
+		await frame(bot, { type: 'send', client_id: 'j1', text: 'jailbreak gif', room: 'global_sfw_lounge' });
+		expect(lounger.botMessages().some((m) => /jailbreak gif/.test(m.text))).toBe(false);
+
+		// Released: it joins its rooms again and is heard there.
+		await jail.release(h.env, bot);
+		await frame(bot, { type: 'action', data: 'bot_join_global_sfw_lounge' });
+		await frame(bot, { type: 'action', data: 'bot_join_global_nsfw_den' });
+		expect(await roomsOf(bot)).toEqual(['global_nsfw_den', 'global_sfw_lounge']);
+		await frame(bot, { type: 'send', client_id: 'j2', text: 'free gif', room: 'global_sfw_lounge' });
+		expect(lounger.botMessages().some((m) => /free gif/.test(m.text))).toBe(true);
+	});
+});
+
 describe('WelcomeBot', () => {
 	it('sits in the lobbies and greets people who join, SFW or cheeky by room', async () => {
 		const { runBuiltinBots } = await import('../src/platform/bots/index.js');

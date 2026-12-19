@@ -232,6 +232,63 @@ describe('running bots', () => {
 		expect((await h.db.prepare('SELECT group_id FROM users WHERE id = ?').bind(userId).first()).group_id).toBe('global_sfw_lounge');
 	});
 
+	it('leaves its rooms when its program has not been connected for days, and its owner is told', async () => {
+		const { sweepSilentBots, BEAT_WRITE_MS } = await import('../src/platform/bots/index.js');
+		const { botJoin, botRooms } = await import('../src/platform/bots/rooms.js');
+		const owner = await h.webUser({ profile: { nickname: 'Maker' } });
+		await owner.text('/newbot Ghost');
+		const ghost = owner.lastBot().text.match(/ID: ([0-9a-f-]{36})/)[1];
+		await owner.text('/newbot Alive');
+		const alive = owner.lastBot().text.match(/ID: ([0-9a-f-]{36})/)[1];
+		for (const id of [ghost, alive]) {
+			expect((await botJoin(h.env, id, 'global_sfw_lounge', { home: true })).ok).toBe(true);
+			expect((await botJoin(h.env, id, 'lobby_casino_sfw')).ok).toBe(true);
+		}
+
+		const DAY = 24 * 60 * 60 * 1000;
+		const now = Date.now();
+		// Alive's program is connected and quiet: its socket's heartbeat keeps it in.
+		await h.db.prepare('UPDATE bots SET last_seen = ? WHERE user_id = ?').bind(now - 3 * DAY, ghost).run();
+		await h.db.prepare('UPDATE bots SET last_seen = ? WHERE user_id = ?').bind(now - BEAT_WRITE_MS, alive).run();
+		// Not long enough yet: nobody goes.
+		expect(await sweepSilentBots(h.env, BOT_TOKEN, now - 1.5 * DAY)).toBe(0);
+		expect(await sweepSilentBots(h.env, BOT_TOKEN, now)).toBe(1);
+
+		expect(await botRooms(h.env, ghost)).toEqual([]);
+		expect((await h.db.prepare('SELECT state, group_id FROM users WHERE id = ?').bind(ghost).first()).group_id).toBeNull();
+		expect((await botRooms(h.env, alive)).sort()).toEqual(['global_sfw_lounge', 'lobby_casino_sfw']);
+		expect(owner.lastBot().text).toMatch(/Ghost left its 2 room\(s\).*2 days/);
+
+		// Its program comes back: it is alive again and can rejoin.
+		const back = await connectBot(ghost);
+		await back.frame({ type: 'ping' });
+		expect((await h.db.prepare('SELECT last_seen FROM bots WHERE user_id = ?').bind(ghost).first()).last_seen).toBeGreaterThan(now - 60000);
+		await back.frame({ type: 'action', data: 'bot_join_global_sfw_lounge' });
+		expect(await botRooms(h.env, ghost)).toEqual(['global_sfw_lounge']);
+		expect(await sweepSilentBots(h.env, BOT_TOKEN)).toBe(0);
+	});
+
+	it('never sweeps built-in bots, and /mybots shows which bots are running', async () => {
+		const { createBot, sweepSilentBots } = await import('../src/platform/bots/index.js');
+		const { botJoin, botRooms } = await import('../src/platform/bots/rooms.js');
+		const { userId: inside } = await createBot(h.env, { name: 'Inside', kind: 'welcome' });
+		expect((await botJoin(h.env, inside, 'global_sfw_lounge')).ok).toBe(true);
+		await h.db.prepare('UPDATE bots SET last_seen = 1, created_at = 1 WHERE user_id = ?').bind(inside).run();
+		expect(await sweepSilentBots(h.env, BOT_TOKEN)).toBe(0);
+		expect(await botRooms(h.env, inside)).toEqual(['global_sfw_lounge']);
+
+		const owner = await h.webUser({ profile: { nickname: 'Watcher' } });
+		await owner.text('/newbot Never');
+		await owner.text('/newbot Running');
+		const running = owner.lastBot().text.match(/ID: ([0-9a-f-]{36})/)[1];
+		await (await connectBot(running)).frame({ type: 'ping' });
+		await h.db.prepare("UPDATE bots SET last_seen = NULL WHERE name = 'Never'").run();
+		await owner.text('/mybots');
+		const list = owner.lastBot().text;
+		expect(list).toMatch(/Never .*never connected/);
+		expect(list).toMatch(/Running .*🟢 running/);
+	});
+
 	it('still supports built-in bots that run inside the server', async () => {
 		const { BUILTIN, runBuiltinBots } = await import('../src/platform/bots/index.js');
 		const seen = [];

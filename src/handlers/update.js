@@ -60,6 +60,7 @@ export async function runScheduledSequencer(env, token) {
 		await sweepIdleRooms(env, token).catch((e) => console.error('[ROOM-SWEEP-FAIL]', e));
 		await purgeStale1v1s(env, token).catch(() => {});
 		await sweepInactiveRoomMembers(env, token).catch(() => {});
+		await (await import('../platform/bots/index.js')).sweepSilentBots(env, token).catch((e) => console.error('[BOT-SWEEP-FAIL]', e));
 		await sweepExpiredGhosts(env, token).catch(() => {});
 		await tickPokerTables(env, token).catch(() => {});
 		await tickMasqueradeGames(env, token).catch(() => {});

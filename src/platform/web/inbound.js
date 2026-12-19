@@ -326,6 +326,8 @@ export async function handleWebFrame(env, userId, frame, ctx, reply) {
 	// The hub may run in its own Durable Object (Cloudflare): load the instance settings here too.
 	await (await import('../../config/instance.js')).ensureInstanceSettings(env);
 	if (!frame || typeof frame !== 'object') return;
+	// A bot's program is running (its heartbeat; see platform/bots, sweepSilentBots).
+	await (await import('../bots/index.js')).noteBotAlive(env, userId).catch(() => {});
 	switch (frame.type) {
 		case 'ping':
 			return reply({ type: 'pong' });

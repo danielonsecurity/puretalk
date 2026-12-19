@@ -368,7 +368,13 @@ export async function handleCommands(msg, user, env, ctx) {
 		}
 		const list = cmd === '/bots' && user.isAdmin ? [...(await bots.listBots(env, { fresh: true })).values()] : await bots.botsOf(env, user.id);
 		const { balanceOf } = await import('../core/wallet.js');
-		const lines = await Promise.all(list.map(async (b) => `• <b>${esc(b.name)}</b> <code>${b.user_id}</code>${b.kind !== 'external' ? ` (${b.kind})` : ''} · ${await balanceOf(env, b.user_id)} 🪙`));
+		const now = Date.now();
+		const lines = await Promise.all(
+			list.map(async (b) => {
+				const status = bots.botStatus(lang, b, now, t);
+				return `• <b>${esc(b.name)}</b> <code>${b.user_id}</code>${b.kind !== 'external' ? ` (${b.kind})` : ''} · ${await balanceOf(env, b.user_id)} 🪙${status ? ` · ${status}` : ''}`;
+			}),
+		);
 		if (cmd === '/mybots' && lines.length) lines.push('', '🪙 Fund a bot with <code>/botfund BOT_ID AMOUNT</code>, take coins back with <code>/botwithdraw BOT_ID AMOUNT</code>. Bots can charge and pay people, never make coins.');
 		const where = cmd === '/mybots' ? `\n\n${await (await import('../platform/telegram-groups/index.js')).roomIdsFor(env, user, lang)}` : '';
 		return sendMessageHTML(chatId, (lines.length ? `🤖 <b>${cmd === '/bots' && user.isAdmin ? 'All bots' : 'Your bots'}</b>\n${lines.join('\n')}` : 'No bots yet. Create one with <code>/newbot Name</code>.') + where, token);

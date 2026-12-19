@@ -133,6 +133,11 @@ export class UserHub {
 			await this.state.storage.delete('goneAt');
 			await this.state.storage.deleteAlarm();
 			await this.state.storage.setAlarm(now + this.sweepMs);
+			// Bots: the alarm keeps their heartbeat going while they are connected, since the
+			// auto-answered pings never wake this object (platform/bots, noteBotAlive).
+			const bots = await import('../platform/bots/index.js');
+			const isBot = await bots.noteBotAlive(this.env, userId, now).catch(() => false);
+			await this.state.storage.put('isBot', isBot);
 
 			server.send(JSON.stringify(await buildWebState(this.env, userId)));
 			return new Response(null, { status: 101, webSocket: client });
@@ -232,6 +237,10 @@ export class UserHub {
 		}
 
 		if (live.length > 0) {
+			if (await this.state.storage.get('isBot')) {
+				const userId = await this.state.storage.get('userId');
+				await (await import('../platform/bots/index.js')).noteBotAlive(this.env, userId, now).catch(() => {});
+			}
 			await this.state.storage.delete('goneAt');
 			await this.state.storage.setAlarm(now + this.sweepMs);
 			return;
