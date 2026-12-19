@@ -333,6 +333,21 @@ export async function handleCommands(msg, user, env, ctx) {
 		if (!r.ok) return sendMessageHTML(chatId, r.message || '❌', token);
 		return sendMessageHTML(chatId, `🤖 ${cmd === '/botwithdraw' ? `Took <b>${r.amount} 🪙</b> out of` : `Put <b>${r.amount} 🪙</b> into`} your bot's wallet. It has <b>${r.botCoins} 🪙</b>; you have <b>${r.coins} 🪙</b>.`, token);
 	}
+	// Admins: a bot in every room and Telegram group, teens ones included (SFW only there).
+	if (cmd === '/boteverywhere' && user.isAdmin) {
+		const [botId, mode = 'on'] = parts.slice(1);
+		if (!botId || !['on', 'off'].includes(mode)) return sendMessageHTML(chatId, 'Usage: <code>/boteverywhere BOT_ID on|off</code> (see /bots)', token);
+		const r = await (await import('../platform/bots/index.js')).setBotEverywhere(env, user, botId, mode === 'on');
+		if (!r.ok) return sendMessageHTML(chatId, '❌ No such bot (only external bots).', token);
+		return sendMessageHTML(
+			chatId,
+			mode === 'on'
+				? `🌐 <b>${esc(r.name)}</b> goes in every room and Telegram group now (joined ${r.changed}). New groups get it within a minute while it runs; a group's admins can still remove it or switch bots off.`
+				: `🌐 <b>${esc(r.name)}</b> follows the normal room rules again (left ${r.changed}).`,
+			token,
+		);
+	}
+
 	if (['/newbot', '/mybots', '/bottoken', '/deletebot', '/bots'].includes(cmd)) {
 		const bots = await import('../platform/bots/index.js');
 		const ERR = {
@@ -372,7 +387,7 @@ export async function handleCommands(msg, user, env, ctx) {
 		const lines = await Promise.all(
 			list.map(async (b) => {
 				const status = bots.botStatus(lang, b, now, t);
-				return `• <b>${esc(b.name)}</b> <code>${b.user_id}</code>${b.kind !== 'external' ? ` (${b.kind})` : ''} · ${await balanceOf(env, b.user_id)} 🪙${status ? ` · ${status}` : ''}`;
+				return `• <b>${esc(b.name)}</b> <code>${b.user_id}</code>${b.kind !== 'external' ? ` (${b.kind})` : ''}${b.everywhere ? ' 🌐' : ''} · ${await balanceOf(env, b.user_id)} 🪙${status ? ` · ${status}` : ''}`;
 			}),
 		);
 		if (cmd === '/mybots' && lines.length) lines.push('', '🪙 Fund a bot with <code>/botfund BOT_ID AMOUNT</code>, take coins back with <code>/botwithdraw BOT_ID AMOUNT</code>. Bots can charge and pay people, never make coins.');

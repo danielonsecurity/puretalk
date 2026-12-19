@@ -31,7 +31,7 @@ export async function listBots(env, { fresh = false } = {}) {
 	const bots = new Map();
 	const owners = new Set();
 	try {
-		const { results } = await env.DB.prepare('SELECT user_id, kind, name, owner_id, last_seen FROM bots').all();
+		const { results } = await env.DB.prepare('SELECT user_id, kind, name, owner_id, last_seen, everywhere FROM bots').all();
 		for (const r of results || []) {
 			bots.set(String(r.user_id), r);
 			if (r.owner_id) owners.add(String(r.owner_id));
@@ -85,7 +85,7 @@ export async function syncBotsWithOwner(env, owner) {
 
 	const { getUser, getRoom } = await import('../../lib/db.js');
 	const { PERMANENT_LOBBIES } = await import('../../config/lobbies.js');
-	const { botRooms, botLeave } = await import('./rooms.js');
+	const { botRooms, botLeave, goesEverywhere } = await import('./rooms.js');
 	for (const botId of changed) {
 		const bot = await getUser(env, botId);
 		if (!bot) continue;
@@ -93,7 +93,7 @@ export async function syncBotsWithOwner(env, owner) {
 			const lobby = PERMANENT_LOBBIES.find((l) => l.id === roomId);
 			const meta = lobby ? null : await getRoom(env, roomId).catch(() => null);
 			const nsfwRoom = (lobby?.type || meta?.type) === 'nsfw';
-			const allowed = (!nsfwRoom || p.nsfwEnabled) && (!lobby?.canAccess || lobby.canAccess(bot));
+			const allowed = (!nsfwRoom || p.nsfwEnabled) && (!lobby?.canAccess || lobby.canAccess(bot) || (await goesEverywhere(env, botId, roomId)));
 			if (!allowed) await botLeave(env, botId, roomId);
 		}
 	}
@@ -125,7 +125,7 @@ export async function createBot(env, { name, kind = 'external', ownerId = null, 
 
 /** Bots owned by a user. */
 export async function botsOf(env, ownerId) {
-	const { results } = await env.DB.prepare('SELECT user_id, kind, name, created_at, last_seen FROM bots WHERE owner_id = ? ORDER BY created_at').bind(String(ownerId)).all();
+	const { results } = await env.DB.prepare('SELECT user_id, kind, name, created_at, last_seen, everywhere FROM bots WHERE owner_id = ? ORDER BY created_at').bind(String(ownerId)).all();
 	return results || [];
 }
 
@@ -173,6 +173,23 @@ export async function deleteBot(env, actor, botId) {
 	await env.DB.prepare("UPDATE users SET state = 'deactivated', group_id = NULL, partner_id = NULL WHERE id = ?").bind(String(botId)).run();
 	cache.at = 0;
 	return { ok: true };
+}
+
+/**
+ * Admins only: puts a bot in every room and Telegram group (on) or back to the normal rules (off).
+ * rooms.js places it (placeEverywhereBots); turning it off takes it out of the
+ * groups it could only be in because of this.
+ */
+export async function setBotEverywhere(env, actor, botId, on) {
+	if (!actor?.isAdmin) return { ok: false, error: 'not_owner' };
+	const bot = await getBot(env, botId);
+	if (!bot) return { ok: false, error: 'not_found' };
+	if (bot.kind !== 'external') return { ok: false, error: 'not_found' };
+	await env.DB.prepare('UPDATE bots SET everywhere = ? WHERE user_id = ?').bind(on ? 1 : 0, String(botId)).run();
+	cache.at = 0;
+	const rooms = await import('./rooms.js');
+	const changed = on ? await rooms.placeEverywhereBots(env, { botId: String(botId) }) : await rooms.withdrawFromEverywhere(env, String(botId));
+	return { ok: true, name: bot.name, changed };
 }
 
 /** Is `actor` allowed to manage `botId`? */

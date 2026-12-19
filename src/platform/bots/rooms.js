@@ -55,7 +55,7 @@ export async function botJoin(env, botId, roomId, { home = false } = {}) {
 	const lobby = PERMANENT_LOBBIES.find((l) => l.id === roomId);
 	let meta = await getRoom(env, roomId);
 	if (lobby) {
-		if (lobby.canAccess && !lobby.canAccess(user)) return { ok: false, error: 'no_access' };
+		if (lobby.canAccess && !lobby.canAccess(user) && !(await goesEverywhere(env, botId, roomId))) return { ok: false, error: 'no_access' };
 		if (!meta) {
 			meta = { topic: lobby.name_key, type: lobby.type, isLobby: true, createdAt: Date.now(), lastActivityTs: Date.now() };
 			await saveRoom(env, roomId, meta);
@@ -86,6 +86,78 @@ export async function botJoin(env, botId, roomId, { home = false } = {}) {
 		await announceJoin(botId, user, roster || (await getRoomRoster(env, roomId)), meta, env.BOT_TOKEN).catch(() => {});
 	}
 	return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Bots in every room (/boteverywhere, bots.everywhere)
+// ---------------------------------------------------------------------------
+
+/** The jails are never "every room": a bot goes there only when jailed. */
+export const JAIL_ROOMS = new Set(['sfw_jail', 'nsfw_jail']);
+
+/** May this bot enter `roomId` past its entry rule (interests, region, age, gender)? */
+export async function goesEverywhere(env, botId, roomId) {
+	if (JAIL_ROOMS.has(roomId)) return false;
+	return !!(await getBot(env, botId))?.everywhere;
+}
+
+/**
+ * Cron: bots an admin put in every room join each permanent room and each connected
+ * Telegram group they aren't in yet, while their program runs (so one taken out for being
+ * gone isn't put straight back). Not the jails; NSFW rooms only with NSFW on; groups only
+ * where bots are on and the group hasn't removed (banned) it. Live parties are other people's
+ * events: not those. Returns how many rooms were joined.
+ */
+export async function placeEverywhereBots(env, { botId = null, now = Date.now() } = {}) {
+	const { BEAT_WRITE_MS } = await import('./index.js');
+	const { results: bots } = await env.DB.prepare(
+		"SELECT user_id FROM bots WHERE everywhere = 1 AND kind = 'external' AND last_seen > ? AND (? IS NULL OR user_id = ?)",
+	)
+		.bind(now - 3 * BEAT_WRITE_MS, botId, botId)
+		.all();
+	if (!bots?.length) return 0;
+	const { PERMANENT_LOBBIES } = await import('../../config/lobbies.js');
+	let joined = 0;
+	for (const { user_id } of bots) {
+		const user = await getUser(env, user_id);
+		if (!user) continue;
+		const have = new Set(await botRooms(env, user_id));
+		const { results: groups } = await env.DB.prepare(
+			`SELECT g.room_id FROM tg_groups g WHERE g.status = 'active' AND g.bots_allowed = 1
+			   AND NOT EXISTS (SELECT 1 FROM tg_group_bans x WHERE x.room_id = g.room_id AND x.user_id = ?)`,
+		)
+			.bind(user_id)
+			.all();
+		const want = [
+			...PERMANENT_LOBBIES.filter((l) => !JAIL_ROOMS.has(l.id) && (l.type !== 'nsfw' || user.profile?.nsfwEnabled)).map((l) => l.id),
+			...(groups || []).map((g) => g.room_id),
+		];
+		for (const roomId of want) {
+			if (have.has(roomId)) continue;
+			const res = await botJoin(env, user_id, roomId).catch(() => ({ ok: false }));
+			if (res.ok && !res.already) joined++;
+		}
+	}
+	return joined;
+}
+
+/**
+ * A bot no longer in every room leaves the rooms whose rules don't let it in (the ones it
+ * was only in because of that); it stays where it is allowed anyway.
+ */
+export async function withdrawFromEverywhere(env, botId) {
+	const { PERMANENT_LOBBIES } = await import('../../config/lobbies.js');
+	const user = await getUser(env, botId);
+	let left = 0;
+	for (const roomId of await botRooms(env, botId)) {
+		const lobby = PERMANENT_LOBBIES.find((l) => l.id === roomId);
+		if (lobby?.canAccess && user && !lobby.canAccess(user) && !JAIL_ROOMS.has(roomId)) {
+			await botLeave(env, botId, roomId);
+			left++;
+		}
+	}
+	const { withdrawBot } = await import('../telegram-groups/index.js');
+	return left + (await withdrawBot(env, botId));
 }
 
 /** Leaves one room; the bot stays in its others. */

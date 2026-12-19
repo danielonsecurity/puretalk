@@ -327,6 +327,11 @@ async function groupCallback(env, cb, ctx) {
 			} else if (data.startsWith('tgg_brm_')) {
 				const botId = data.slice('tgg_brm_'.length);
 				await env.DB.prepare('DELETE FROM tg_group_bots WHERE room_id = ? AND bot_id = ?').bind(g.room_id, botId).run();
+				// A bot that goes in every group would be put back next minute: this group bans it.
+				// (Adding it again here, or "unban all", lets it back.)
+				if ((await (await import('../bots/index.js')).getBot(env, botId))?.everywhere) {
+					await env.DB.prepare('INSERT OR IGNORE INTO tg_group_bans (room_id, user_id, created_at) VALUES (?, ?, ?)').bind(g.room_id, botId, Date.now()).run();
+				}
 				const { botLeave } = await import('../bots/rooms.js');
 				await botLeave(env, botId, g.room_id);
 			}
@@ -512,6 +517,9 @@ export async function checkJoin(env, user, roomId, { viaLink = false } = {}) {
  */
 async function checkBotJoin(env, g, bot, lang) {
 	if (!g.bots_allowed) return { ok: false, message: t(lang, 'tgg_err_no_bots') };
+	// An admin put this bot in every group (/boteverywhere): any audience and visibility. Teens
+	// rooms are SFW rooms, where the server refuses 18+ media (platform/web/inbound.js).
+	if ((await (await import('../bots/index.js')).getBot(env, bot.id))?.everywhere) return { ok: true, group: g };
 	const adult = adultOf(bot) !== false;
 	if ((g.audience === 'teens') === adult) return { ok: false, message: t(lang, g.audience === 'teens' ? 'tgg_err_audience_teens' : 'tgg_err_audience_adults') };
 	if (g.visibility !== 'private') return { ok: true, group: g };
@@ -698,6 +706,26 @@ async function eventsBoard(env, g, lang) {
 // ============================================================
 // Every minute
 // ============================================================
+
+/**
+ * A bot no longer in every group leaves the groups whose rules don't let it in (the ones
+ * it was only in because of that); it stays where it is allowed anyway.
+ */
+export async function withdrawBot(env, botId) {
+	const { results } = await env.DB.prepare("SELECT rm.room_id FROM room_members rm WHERE rm.user_id = ? AND rm.room_id LIKE 'tg_%'").bind(botId).all();
+	const bot = await getUser(env, botId);
+	const { botLeave } = await import('../bots/rooms.js');
+	let left = 0;
+	for (const { room_id } of results || []) {
+		const g = await groupByRoom(env, room_id);
+		const ok = g && bot ? await checkBotJoin(env, g, bot, 'en') : { ok: false };
+		if (!ok.ok) {
+			await botLeave(env, botId, room_id);
+			left++;
+		}
+	}
+	return left;
+}
 
 export async function groupsTick(env, token = env.BOT_TOKEN, now = Date.now()) {
 	const { results } = await env.DB.prepare("SELECT DISTINCT o.chat_id FROM tg_group_outbox o JOIN tg_groups g ON g.chat_id = o.chat_id WHERE g.status = 'active'").all();

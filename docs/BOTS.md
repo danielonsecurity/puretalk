@@ -80,6 +80,23 @@ as it does on start. Its Telegram groups still list it, so it can rejoin them
 the same way. `/mybots` shows whether each bot is running or when it was last
 connected. Built-in bots never leave this way.
 
+### A bot in every room
+
+An admin can put an external bot in every room with
+`/boteverywhere BOT_ID on`. That covers each permanent room, past its entry rule
+(interests, region, age, gender), the 18+ rooms only if the bot has NSFW on, and
+every connected Telegram group: private, invite-only and teens groups included,
+and groups connected later. It never covers the jails, or live parties, which
+are other people's events. The bot is placed within a minute, while its program
+runs.
+
+Teens rooms are SFW rooms: the server refuses 18+ media there (RedGIFs links),
+so such a bot must keep to SFW content, as GifBot does (G-rated GIPHY outside
+18+ rooms). A group's admins can still switch bots off or remove it in
+`/puretalk` → This group's bots, which keeps it out of that group until they add
+it again. Staff can jail it like anyone else. `/boteverywhere BOT_ID off`
+returns it to the normal rules. `/bots` marks such bots with 🌐.
+
 ## Melissa
 
 Melissa (the NSFW Den's bot) is an ordinary external bot:

@@ -289,6 +289,33 @@ describe('running bots', () => {
 		expect(list).toMatch(/Running .*🟢 running/);
 	});
 
+	it('in every room (/boteverywhere): joins each permanent room past its entry rules, never the jails', async () => {
+		const { createBot, setBotEverywhere } = await import('../src/platform/bots/index.js');
+		const { botRooms, placeEverywhereBots } = await import('../src/platform/bots/rooms.js');
+		const { PERMANENT_LOBBIES } = await import('../src/config/lobbies.js');
+		const { userId } = await createBot(h.env, { name: 'React', profile: { age: '30', nsfwEnabled: true, ageMin: 18 } });
+		const { userId: sfwOnly } = await createBot(h.env, { name: 'Tame', profile: { age: '30', nsfwEnabled: false, ageMin: 18 } });
+		await h.db.prepare('UPDATE bots SET last_seen = ?').bind(Date.now()).run(); // both programs run
+		const admin = { id: 'admin', isAdmin: true };
+		await setBotEverywhere(h.env, admin, userId, true);
+		await setBotEverywhere(h.env, admin, sfwOnly, true);
+		await placeEverywhereBots(h.env);
+
+		const rooms = new Set(await botRooms(h.env, userId));
+		const jails = ['sfw_jail', 'nsfw_jail'];
+		for (const l of PERMANENT_LOBBIES) expect(rooms.has(l.id)).toBe(!jails.includes(l.id));
+		expect(rooms.has('lobby_casino_sfw') && rooms.has('lobby_casino_nsfw') && rooms.has('lobby_tech_sfw')).toBe(true);
+		const tame = new Set(await botRooms(h.env, sfwOnly));
+		for (const l of PERMANENT_LOBBIES) expect(tame.has(l.id)).toBe(l.type === 'sfw' && !jails.includes(l.id));
+
+		// Nothing more to do on the next tick; off: back to only the rooms anyone may enter.
+		expect(await placeEverywhereBots(h.env)).toBe(0);
+		await setBotEverywhere(h.env, admin, userId, false);
+		const after = new Set(await botRooms(h.env, userId));
+		expect(after.has('lobby_casino_sfw') && after.has('global_nsfw_den')).toBe(true);
+		expect(after.has('lobby_tech_sfw') || after.has('lobby_teens_sfw')).toBe(false);
+	});
+
 	it('still supports built-in bots that run inside the server', async () => {
 		const { BUILTIN, runBuiltinBots } = await import('../src/platform/bots/index.js');
 		const seen = [];

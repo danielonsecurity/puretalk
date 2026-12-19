@@ -226,3 +226,53 @@ describe('limits and leaving', () => {
 		expect((await row()).group_only).toBe(0);
 	});
 });
+
+describe('a bot in every group (/boteverywhere)', () => {
+	it('joins every group, teens too, only while it runs; SFW media only there; group admins can still remove it', async () => {
+		await connected();
+		await press(7001, 'tgg_aud'); // adults -> teens
+		const bots = await import('../src/platform/bots/index.js');
+		const { placeEverywhereBots } = await import('../src/platform/bots/rooms.js');
+		const { userId } = await bots.createBot(h.env, { name: 'React' }); // an adult account
+		const inRoom = async () => !!(await h.db.prepare('SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?').bind(ROOM, userId).first());
+		const events = [];
+		h.hub.add(userId, { send: (x) => events.push(JSON.parse(x)) });
+		const { handleWebFrame } = await import('../src/platform/web/inbound.js');
+		const frame = (f) => handleWebFrame(h.env, userId, f, h.ctx, (e) => events.push(e)).then(() => h.settle());
+
+		// Normally an adult bot can't go into a teens group.
+		await frame({ type: 'action', data: `bot_join_${ROOM}` });
+		expect(await inRoom()).toBe(false);
+
+		// Only admins may put a bot everywhere. Its program isn't running yet: not placed.
+		expect((await bots.setBotEverywhere(h.env, { id: 'x', isAdmin: false }, userId, true)).ok).toBe(false);
+		await h.db.prepare('UPDATE bots SET last_seen = 1 WHERE user_id = ?').bind(userId).run();
+		expect((await bots.setBotEverywhere(h.env, { id: 'admin', isAdmin: true }, userId, true)).changed).toBe(0);
+		expect(await inRoom()).toBe(false);
+
+		// Running (its heartbeat; a ping just now was within the write throttle): the next tick puts it in.
+		await h.db.prepare('UPDATE bots SET last_seen = ? WHERE user_id = ?').bind(Date.now(), userId).run();
+		await placeEverywhereBots(h.env);
+		expect(await inRoom()).toBe(true);
+
+		// A teens room is SFW: 18+ media is refused, GIPHY goes through.
+		const before = groupPosts().length;
+		await frame({ type: 'send', client_id: 'r1', room: ROOM, media: { kind: 'animation', url: 'https://media.redgifs.com/Abc-def.mp4' } });
+		expect(groupPosts().length).toBe(before);
+		await frame({ type: 'send', client_id: 'g1', room: ROOM, media: { kind: 'animation', url: 'https://media.giphy.com/media/abc/giphy.gif' } });
+		expect(groupPosts().length).toBe(before + 1);
+
+		// The group's admins remove it: it stays out, until they add it back or unban everyone.
+		await press(7001, `tgg_brm_${userId}`);
+		expect(await inRoom()).toBe(false);
+		await placeEverywhereBots(h.env);
+		expect(await inRoom()).toBe(false);
+		await press(7001, 'tgg_unbanall');
+		await placeEverywhereBots(h.env);
+		expect(await inRoom()).toBe(true);
+
+		// Off: it leaves the groups it could only be in because of this.
+		await bots.setBotEverywhere(h.env, { id: 'admin', isAdmin: true }, userId, false);
+		expect(await inRoom()).toBe(false);
+	});
+});
