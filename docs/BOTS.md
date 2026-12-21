@@ -49,6 +49,26 @@ Frames it can send (JSON):
 | `{"type":"sync","after_rev":0}` | Replay missed messages |
 | `{"type":"ping"}` | Heartbeat (send every ~25 s) |
 
+Each `send` from a bot is confirmed with `{"type":"ack","client_id":"…"}`, also
+when it is refused with a notice. A `send` with a `client_id` the server already
+handled in the last 10 minutes is ignored and only confirmed again
+(`"duplicate":true`). So after a reconnect a bot can safely resend whatever wasn't
+confirmed, with the same `client_id`.
+
+### Network trouble on the bot's side
+
+A dropped network often leaves the socket open but dead. A robust bot:
+
+1. treats a socket that hears nothing for ~70 s as dead (the server answers
+   every `ping`), and reconnects with backoff;
+2. keeps each message until its `ack` (or its echo) arrives, and resends it after
+   reconnecting, dropping it after a few minutes;
+3. sends `{"type":"sync","after_rev":<last rev seen>}` after reconnecting. It
+   receives what it missed and answers what is still recent.
+
+The Python library (`puretalk-bots`) and `examples/bots/link.mjs`, which GifBot
+and the room bots use, do all of this.
+
 Events it receives: `message` (with `text`, `html`, `media`, `reply_markup`,
 `meta.kind = "relay"` and `meta.sender` for messages from people), `delete`,
 `state`, `callback_answer`, `reply_keyboard`. See

@@ -149,6 +149,13 @@ export async function sendContent(env, targetId, msg, content, opts) {
 			);
 
 		default: {
+			if (content.kind === 'video_note' && spoiler) {
+				const blurred = await sendBlurredCircle(env, targetId, content.ref, { ...base, caption: header || undefined, parse_mode: 'HTML' }).catch((e) => {
+					console.error('[RELAY] blurred circle failed', e?.message || e);
+					return null;
+				});
+				if (blurred) return blurred;
+			}
 			const [method, field] = MEDIA_METHOD[content.kind];
 			const ref = cleanGiphyUrl(content.ref, content.kind);
 			const body = { ...base, [field]: ref, has_spoiler: spoiler || undefined };
@@ -158,6 +165,51 @@ export async function sendContent(env, targetId, msg, content, opts) {
 			}
 			return tg(method, body, token);
 		}
+	}
+}
+
+/**
+ * Telegram can't blur a round video message (sendVideoNote has no spoiler), so where media is
+ * blurred, a circle goes to Telegram as a blurred ordinary video. The first one is fetched by
+ * Telegram from our media proxy; the video id it returns is kept (2 days, lib/retention.js) and
+ * reused for everyone else. Web recipients keep the circle: the web app blurs it.
+ * Returns null when the circle should go as it is (web, or Telegram couldn't fetch it).
+ */
+export const BLURRED_CIRCLE_KEY = 'spoiler_video:';
+const circleUploads = new Map(); // video note file id -> pending upload (this process)
+
+async function sendBlurredCircle(env, targetId, noteFileId, body) {
+	if (typeof noteFileId !== 'string' || !noteFileId) return null;
+	const { resolveRecipient } = await import('../../platform/recipients.js');
+	const to = await resolveRecipient(env, targetId);
+	if (to?.kind !== 'telegram' && to?.mirror?.kind !== 'telegram') return null;
+
+	const { getKV, putKV } = await import('../../lib/kv.js');
+	const key = `${BLURRED_CIRCLE_KEY}${noteFileId}`;
+	const send = (video) => tg('sendVideo', { ...body, video, has_spoiler: true, supports_streaming: true }, env.BOT_TOKEN);
+
+	let videoId = await getKV(env, key, null);
+	if (!videoId && circleUploads.has(noteFileId)) videoId = await circleUploads.get(noteFileId); // another recipient is uploading it
+	if (videoId) {
+		const res = await send(videoId);
+		if (res?.ok) return res;
+	}
+	// The first: Telegram fetches the circle from our media proxy and makes it a video.
+	let done;
+	circleUploads.set(noteFileId, new Promise((r) => (done = r)));
+	try {
+		const { proxyUrlFor } = await import('../../platform/web/media.js');
+		const base = String(env.PUBLIC_BASE_URL || 'https://puretalk.chat').replace(/\/$/, '');
+		const res = await send(`${base}${await proxyUrlFor(env, noteFileId)}`);
+		const id = res?.ok ? res.result?.video?.file_id : null;
+		if (id) await putKV(env, key, id);
+		done(id || null);
+		return res?.ok ? res : null;
+	} catch (e) {
+		done(null);
+		throw e;
+	} finally {
+		circleUploads.delete(noteFileId); // whoever waits already holds the promise; later ones read the stored id
 	}
 }
 

@@ -7,6 +7,7 @@
 //   room_messages                  1 h    (legacy web polling; unused by current code)
 //   web_messages                  24 h    (person-to-person messages are dropped as soon as delivered)
 //   cooldowns, user_sessions      when expired
+//   blurred circles (kv_store)    48 h    (video ids of circles re-sent blurred to Telegram)
 //   fed_msg_map                   when the visit ends
 
 export const MAP_RETENTION_MS = 48 * 60 * 60 * 1000;
@@ -67,6 +68,8 @@ export async function purgeEphemeral(env, now = Date.now()) {
 	}
 	out.room_messages = await run(env, 'DELETE FROM room_messages WHERE created_at < ?', now - 60 * 60 * 1000);
 	out.cooldowns = await run(env, 'DELETE FROM cooldowns WHERE expires_at < ?', now);
+	// Ids of circles re-sent blurred to Telegram (handlers/relay/transport.js): only needed while the chat is.
+	out.blurred_circles = await run(env, "DELETE FROM kv_store WHERE key LIKE 'spoiler_video:%' AND updated_at < ?", now - 2 * 24 * 3600 * 1000);
 	out.bot_senders = await run(env, `DELETE FROM bot_senders WHERE rowid IN (SELECT rowid FROM bot_senders WHERE created_at < ? LIMIT ${BATCH})`, now - 2 * 24 * 3600 * 1000);
 	out.coin_requests = await run(env, "UPDATE coin_requests SET status = 'expired' WHERE status = 'pending' AND created_at < ?", now - 10 * 60 * 1000);
 	out.user_sessions = await run(env, 'DELETE FROM user_sessions WHERE expires_at < ?', now);

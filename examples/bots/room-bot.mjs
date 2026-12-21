@@ -8,6 +8,7 @@
 // Run them with run-bots.mjs (Node 22+), or on Cloudflare with bots-worker/.
 
 import { readFileSync, writeFileSync } from 'node:fs';
+import { openLink } from './link.mjs';
 
 const TAG_FOR_ME_PREFIX = '🔔 Mention Alert for You:\n';
 const ACTIVE_USER_TTL_MS = 30 * 60 * 1000;
@@ -320,8 +321,6 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 		return true;
 	}
 
-	let ws;
-	let retry = 0;
 	let state = null;
 	let lastReplyAt = 0;
 	let lastSpokeAt = 0;
@@ -335,7 +334,7 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 	let pendingTag = null; // { stage: 'picker' | 'prompt', targetName?, timer }
 	const recentSpontaneous = [];
 
-	const send = (frame) => ws?.readyState === 1 && ws.send(JSON.stringify(frame));
+	const send = (frame) => link?.send(frame);
 	const say = (text, replyTo) => {
 		if (!String(text).startsWith('/')) lastSpokeAt = Date.now();
 		send({
@@ -711,54 +710,35 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 		}
 	}
 
-	function connect() {
-		ws = new WS(`${BASE.replace(/^http/, 'ws')}/api/ws?token=${encodeURIComponent(TOKEN)}`);
-		ws.onopen = () => {
-			retry = 0;
-			console.log('connected to', BASE);
-			send({ type: 'get_state' });
-		};
-		ws.onmessage = (e) => {
-			let ev;
-			try {
-				ev = JSON.parse(e.data);
-			} catch {
-				return;
-			}
-			if (ev.type === 'state') onState(ev);
-			else if (ev.type === 'message') onMessage(ev.message);
-			else if (ev.type === 'callback_answer' && pendingTag && ev.show_alert) {
-				console.log('/tag callback rejected:', ev.text);
-				clearPendingTag();
-				llmBusy = false;
-			} else if (ev.type === 'session_terminated') {
-				console.error('session terminated:', ev.reason);
-				stop();
-				onFatal(ev.reason);
-			}
-		};
-		ws.onclose = (e) => {
-			if (stopped) return;
-			const wait = Math.min(30000, 1000 * 2 ** retry++);
-			console.log(`disconnected (${e.code}); reconnecting in ${wait / 1000}s`);
-			reconnectTimer = setTimeout(connect, wait);
-		};
-		ws.onerror = () => {};
+	// The connection (./link.mjs): reconnects, resends what wasn't confirmed, catches up.
+	let link = null;
+	function onEvent(ev) {
+		if (ev.type === 'state') onState(ev);
+		else if (ev.type === 'message') onMessage(ev.message);
+		else if (ev.type === 'callback_answer' && pendingTag && ev.show_alert) {
+			console.log('/tag callback rejected:', ev.text);
+			clearPendingTag();
+			llmBusy = false;
+		} else if (ev.type === 'session_terminated') {
+			console.error('session terminated:', ev.reason);
+			stop();
+			onFatal(ev.reason);
+		}
 	}
 
-	const intervals = [setInterval(() => send({ type: 'ping' }), 25000), setInterval(() => send({ type: 'get_state' }), 5 * 60 * 1000)];
-	let stopped = false;
-	let reconnectTimer = null;
+	const refresh = setInterval(() => send({ type: 'get_state' }), 5 * 60 * 1000);
 	function stop() {
-		stopped = true;
-		intervals.forEach(clearInterval);
-		clearTimeout(reconnectTimer);
+		clearInterval(refresh);
 		clearTimeout(spontaneousTimer);
 		clearPendingTag();
-		try {
-			ws?.close(1000, 'stopping');
-		} catch {}
+		link?.stop();
 	}
-	connect();
+	link = openLink({
+		url: `${BASE.replace(/^http/, 'ws')}/api/ws?token=${encodeURIComponent(TOKEN)}`,
+		WebSocket: WS,
+		log: console,
+		onOpen: () => send({ type: 'get_state' }),
+		onEvent,
+	});
 	return { name: NAME, stop };
 }

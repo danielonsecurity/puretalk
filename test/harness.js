@@ -68,6 +68,8 @@ export function createFakeTelegram() {
 		} else if (/^send|^copyMessage$/.test(method) && chatId !== undefined) {
 			result = { message_id: nextId(chatId), chat: { id: Number(chatId), type: String(chatId).startsWith('-') ? 'supergroup' : 'private' }, date: Math.floor(Date.now() / 1000) };
 			if (method === 'sendDice') result.dice = { emoji: body.emoji || '🎲', value: 4 };
+			// A video sent by URL becomes a Telegram file; one sent by file id stays that file.
+			if (method === 'sendVideo') result.video = { file_id: /^https?:/.test(String(body.video)) ? `vid_${result.message_id}_${chatId}` : body.video };
 		} else if (method.startsWith('edit')) {
 			result = { message_id: body.message_id, chat: { id: Number(chatId) } };
 		}

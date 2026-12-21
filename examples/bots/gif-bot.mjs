@@ -12,6 +12,8 @@
 // GIPHY_API_KEY (free at developers.giphy.com), <PREFIX>_ROOMS (comma-separated;
 // a bot can be in several rooms at once and picks SFW or 18+ content per room), PURETALK_URL.
 
+import { openLink } from './link.mjs';
+
 const TRIGGERS = {
 	// Laughter & Reactions
 	lol: 'laughing',
@@ -295,7 +297,6 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 		return { name: NAME, stop() {} };
 	}
 
-	let ws = null;
 	let state = null;
 	let joining = false;
 	const startedAt = Date.now();
@@ -309,7 +310,7 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 
 	// `where`: the room a message came from ({ room, nsfw }); answers go back there.
 	const triggers = (where) => (where.nsfw ? { ...TRIGGERS, ...NSFW_TRIGGERS } : TRIGGERS);
-	const send = (frame) => ws?.readyState === 1 && ws.send(JSON.stringify(frame));
+	const send = (frame) => link?.send(frame);
 	const clientId = () => `g${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 	const say = (where, text, replyTo) => send({ type: 'send', client_id: clientId(), text, room: where.room, ...(replyTo ? { reply_to: replyTo } : {}) });
 	const sendGif = (where, url, caption = '') => send({ type: 'send', client_id: clientId(), text: caption, room: where.room, media: { kind: 'animation', url } });
@@ -604,50 +605,29 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 		setTimeout(() => (joining = false), 10000);
 	}
 
-	let retry = 0;
-	let stopped = false;
-	let reconnectTimer = null;
-	function connect() {
-		ws = new WS(`${BASE.replace(/^http/, 'ws')}/api/ws?token=${encodeURIComponent(TOKEN)}`);
-		ws.onopen = () => {
-			retry = 0;
-			console.log('connected to', BASE);
-			send({ type: 'get_state' });
-		};
-		ws.onmessage = (e) => {
-			let ev;
-			try {
-				ev = JSON.parse(e.data);
-			} catch {
-				return;
-			}
-			if (ev.type === 'state') onState(ev);
-			else if (ev.type === 'message') onMessage(ev.message);
-			else if (ev.type === 'session_terminated') {
-				console.error('session terminated:', ev.reason);
-				stop();
-				onFatal(ev.reason);
-			}
-		};
-		ws.onclose = (e) => {
-			if (stopped) return;
-			const wait = Math.min(30000, 1000 * 2 ** retry++);
-			console.log(`disconnected (${e.code}); reconnecting in ${wait / 1000}s`);
-			reconnectTimer = setTimeout(connect, wait);
-		};
-		ws.onerror = () => {};
+	// The connection (./link.mjs): reconnects, resends what wasn't confirmed, catches up.
+	let link = null;
+	function onEvent(ev) {
+		if (ev.type === 'state') onState(ev);
+		else if (ev.type === 'message') onMessage(ev.message);
+		else if (ev.type === 'session_terminated') {
+			console.error('session terminated:', ev.reason);
+			stop();
+			onFatal(ev.reason);
+		}
 	}
-
-	const intervals = [setInterval(() => send({ type: 'ping' }), 25000), setInterval(() => send({ type: 'get_state' }), 5 * 60 * 1000)];
+	const refresh = setInterval(() => send({ type: 'get_state' }), 5 * 60 * 1000);
 	function stop() {
-		stopped = true;
-		intervals.forEach(clearInterval);
-		clearTimeout(reconnectTimer);
-		try {
-			ws?.close(1000, 'stopping');
-		} catch {}
+		clearInterval(refresh);
+		link?.stop();
 	}
-	connect();
+	link = openLink({
+		url: `${BASE.replace(/^http/, 'ws')}/api/ws?token=${encodeURIComponent(TOKEN)}`,
+		WebSocket: WS,
+		log: console,
+		onOpen: () => send({ type: 'get_state' }),
+		onEvent,
+	});
 	return { name: NAME, stop };
 }
 

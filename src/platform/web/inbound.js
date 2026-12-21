@@ -10,6 +10,7 @@
 //   { type: 'sync', after_rev }                       replay missed messages
 //   { type: 'get_state' }
 //   { type: 'send', client_id, text?, media?: { kind, url }, reply_to? }
+//                                                      bots get { type: 'ack', client_id }; a resend is ignored
 //   { type: 'callback', message_id, data }            press a button the bot sent
 //   { type: 'action', data }                           native web UI shortcut (allow-listed)
 //
@@ -22,6 +23,7 @@ import { deliverToWeb } from '../realtime.js';
 import { mediaOrigins } from '../storage.js';
 
 const MAX_TEXT = 4096;
+const RESEND_WINDOW_MS = 10 * 60 * 1000; // a bot's resent message (same client_id) is ignored this long
 const LINK_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+|\b[a-z0-9]+([\-.][a-z0-9]+)*\.[a-z]{2,5}\b)/i;
 const MEDIA_KINDS = new Set(['photo', 'video', 'animation', 'sticker']);
 
@@ -342,8 +344,23 @@ export async function handleWebFrame(env, userId, frame, ctx, reply) {
 			if (visit) await forward(env, visit, { type: 'get_state' });
 			return reply(await buildWebState(env, userId));
 		}
-		case 'send':
-			return handleSend(env, userId, frame, ctx);
+		case 'send': {
+			// Bots resend what wasn't confirmed after a reconnect: each client_id is handled once,
+			// and confirmed with { type: 'ack', client_id } (sent, or refused with a notice).
+			const cid = typeof frame.client_id === 'string' ? frame.client_id.slice(0, 64) : '';
+			const fromBot = !!cid && !!(await (await import('../bots/index.js')).getBot(env, userId));
+			if (!fromBot) return handleSend(env, userId, frame, ctx);
+			const key = `sent:${userId}:${cid}`;
+			const first = await env.DB.prepare('INSERT OR IGNORE INTO cooldowns (key, expires_at) VALUES (?, ?)').bind(key, Date.now() + RESEND_WINDOW_MS).run();
+			if (first?.meta?.changes === 0) return reply({ type: 'ack', client_id: cid, duplicate: true });
+			try {
+				await handleSend(env, userId, frame, ctx);
+			} catch (e) {
+				await env.DB.prepare('DELETE FROM cooldowns WHERE key = ?').bind(key).run().catch(() => {}); // let a retry try again
+				throw e;
+			}
+			return reply({ type: 'ack', client_id: cid });
+		}
 		// Bots and coins (core/wallet.js): only bot accounts, only coins that exist.
 		case 'wallet':
 		case 'charge':

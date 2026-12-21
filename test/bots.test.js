@@ -316,6 +316,25 @@ describe('running bots', () => {
 		expect(after.has('lobby_tech_sfw') || after.has('lobby_teens_sfw')).toBe(false);
 	});
 
+	it('confirms each message a bot sends, and ignores one resent after a reconnect (no repeat, no spam ban)', async () => {
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const { userId } = await createBot(h.env, { name: 'Flaky' });
+		const bot = await connectBot(userId);
+		await bot.frame({ type: 'action', data: 'join_lobby_global_sfw_lounge' });
+		const lou = await h.webUser({ age: 30 });
+		await lou.frame({ type: 'action', data: 'join_lobby_global_sfw_lounge' });
+
+		const heard = () => lou.botMessages().filter((m) => /are you still there/.test(m.text)).length;
+		const acks = () => bot.events.filter((e) => e.type === 'ack' && e.client_id === 'c1');
+		for (let i = 0; i < 4; i++) await bot.frame({ type: 'send', client_id: 'c1', text: 'are you still there?' });
+		expect(heard()).toBe(1);
+		expect(acks().map((a) => !!a.duplicate)).toEqual([false, true, true, true]);
+		expect(await h.db.prepare('SELECT 1 FROM banned_users WHERE user_id = ?').bind(userId).first()).toBeFalsy();
+		// A refused message is confirmed too, so the bot doesn't keep resending it.
+		await bot.frame({ type: 'send', client_id: 'c2', room: 'global_sfw_lounge', media: { kind: 'animation', url: 'https://media.redgifs.com/Abc-def.mp4' } });
+		expect(bot.events.some((e) => e.type === 'ack' && e.client_id === 'c2')).toBe(true);
+	});
+
 	it('still supports built-in bots that run inside the server', async () => {
 		const { BUILTIN, runBuiltinBots } = await import('../src/platform/bots/index.js');
 		const seen = [];
