@@ -225,7 +225,12 @@ export async function handleGroupHeartbeat(env, force = false) {
 	const { getLobbyIds } = await import('../config/lobbies.js');
 	const lobbies = getLobbyIds();
 
+	// Telegram groups whose admins switched the prompts off (/puretalk).
+	const { results: quiet } = await env.DB.prepare('SELECT room_id FROM tg_groups WHERE prompts = 0').all();
+	const noPrompts = new Set((quiet || []).map((r) => r.room_id));
+
 	for (const gId of groups) {
+		if (noPrompts.has(gId)) continue;
 		const meta = await getRoom(env, gId);
 		if (!meta) continue;
 

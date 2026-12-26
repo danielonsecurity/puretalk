@@ -281,6 +281,62 @@ describe('visiting another instance', () => {
 	});
 });
 
+describe('media while visiting', () => {
+	it('stickers, voice messages and documents go from Telegram to the host, and back to Telegram as real files', async () => {
+		const { startVisit, forward, getVisit } = await import('../src/platform/federation/home.js');
+		const people = [];
+		for (const [id, nickname] of [[2220011, 'Sender'], [2220012, 'Receiver']]) {
+			const tg = await h.telegramUser(id, { nickname });
+			await h.db.prepare("UPDATE users SET account_status = 'registered' WHERE id = ?").bind(tg.id).run();
+			expect((await startVisit(h.env, tg.id, host.url)).ok).toBe(true);
+			await new Promise((r) => setTimeout(r, 900)); // the host ignores state changes in quick succession
+			await forward(h.env, await getVisit(h.env, tg.id), { type: 'action', data: 'join_lobby_global_sfw_lounge' });
+			await waitFor(async () => {
+				await settle();
+				return tg.calls('sendMessage').some((c) => /Welcome to/.test(c.body.text || ''));
+			});
+			people.push(tg);
+		}
+		const [sender, receiver] = people;
+		const erin = await hostUser();
+		erin.action('join_lobby_global_sfw_lounge');
+		await waitFor(() => erin.events.some((e) => e.type === 'state' && e.state === 'in_group'));
+		const erinGot = (kind) => erin.events.find((e) => e.type === 'message' && e.message.media?.kind === kind)?.message.media;
+
+		await sender.send({ sticker: { file_id: 'sticker_tgs_1', emoji: '😺' } });
+		await waitFor(() => erinGot('sticker'));
+		expect(erinGot('sticker')).toMatchObject({ format: 'tgs', emoji: '😺', url: expect.stringMatching(/^\/api\/media\/files\/[0-9a-f-]{36}\.tgs$/) });
+		const file = await fetch(`${host.url}${erinGot('sticker').url}`);
+		expect([file.status, file.headers.get('content-type'), (await file.arrayBuffer()).byteLength]).toEqual([200, 'application/x-tgsticker', 4]);
+
+		await sender.send({ voice: { file_id: 'voice_1' } });
+		await sender.send({ document: { file_id: 'doc_1', file_name: 'notes.txt' }, caption: 'my notes' });
+		const got = (method) => receiver.calls(method).at(-1)?.body;
+		await waitFor(async () => {
+			await settle();
+			return got('sendSticker') && got('sendVoice') && got('sendDocument');
+		}, 10000, () => JSON.stringify(receiver.calls().slice(-6)));
+		expect(got('sendSticker').sticker).toEqual({ name: expect.stringMatching(/\.tgs$/), size: 4 });
+		expect(got('sendVoice').voice).toMatchObject({ size: 4 });
+		expect(got('sendDocument').document).toEqual({ name: 'notes.txt', size: 4 });
+		expect(got('sendDocument').caption).toMatch(/my notes/);
+		erin.ws.close();
+	}, 40000);
+
+	it('takes files only from servers it knows, signed, in known types', async () => {
+		const { signRequest } = await import('../src/platform/federation/keys.js');
+		const bytes = new Uint8Array([1, 2, 3]);
+		const post = async (ext, { body = bytes, headers } = {}) => {
+			const url = `${host.url}/api/federation/v1/media/${ext}`;
+			return (await fetch(url, { method: 'POST', headers: headers || (await signRequest(h.env, 'POST', url, bytes)), body })).status;
+		};
+		expect(await post('jpg')).toBe(200);
+		expect(await post('html')).toBe(415);
+		expect(await post('jpg', { body: new Uint8Array([9, 9]) })).toBe(401); // not what was signed
+		expect(await post('jpg', { headers: { 'X-PT-Server': 'stranger.test' } })).toBe(403);
+	});
+});
+
 describe('peer approval', () => {
 	it('refuses unknown servers until the host admin approves them', async () => {
 		const strict = await startHost({ FEDERATION_MODE: 'private' });

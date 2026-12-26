@@ -345,6 +345,8 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 				updatedAt: startedAt,
 			};
 			triggerStats.set(key, stat);
+			// 1-on-1s have an id per match: forget the oldest.
+			for (const map of [triggerStats, lastWord, lastGif]) while (map.size > 5000) map.delete(map.keys().next().value);
 		}
 		const quietSince = Math.max(stat.lastSeen + TRIGGER_QUIET_GRACE_MS, stat.updatedAt);
 		if (now > quietSince) {
@@ -515,13 +517,13 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 					const extra = where.nsfw ? ` In here, ${PREFIX}red <words> gets the explicit kind 🔞` : '';
 					return say(where, `Try ${PREFIX}gif dancing penguin. I also react to words like: ${sample}${more}.${extra}`, messageId);
 				}
-				const res = await post(where, args, `${sender}: ${args}`);
+				const res = await post(where, args, where.private ? args : `${sender}: ${args}`);
 				if (res?.limited) say(where, `GIPHY wants a break from me, try again in ${formatWait(res.retryAfterMs)} ⏳`, messageId);
 				else if (!res) say(where, `No GIF found for "${args}" 🤷`, messageId);
 			} else if (word === 'red' || word === 'nsfw') {
-				if (!where.nsfw) return say(where, '🔞 That one only works in 18+ rooms.', messageId);
+				if (!where.nsfw) return say(where, where.private ? '🔞 That one is off in this chat: it needs NSFW on for both of you.' : '🔞 That one only works in 18+ rooms.', messageId);
 				if (!args) return say(where, `Try ${PREFIX}red spanking`, messageId);
-				const res = await post(where, args, `🔞 ${sender}: ${args}`, redgifs);
+				const res = await post(where, args, where.private ? `🔞 ${args}` : `🔞 ${sender}: ${args}`, redgifs);
 				if (res?.limited) say(where, `RedGIFs wants a break from me, try again in ${formatWait(res.retryAfterMs)} ⏳`, messageId);
 				else if (!res) say(where, `Nothing I'm allowed to post for "${args}" 🤷`, messageId);
 			}
@@ -572,10 +574,11 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 	async function onMessage(m) {
 		// People's messages in the room only: not ours, not menus, not other bots.
 		if (m.direction !== 'out' || m.meta?.kind !== 'relay' || m.meta?.scope !== 'group') return;
+		const isPrivate = !!m.meta.private; // two people's 1-on-1: we get our commands and trigger words only
 		const label = m.meta?.sender?.name || '';
 		const fromBot = /🤖/.test(label);
 		const sender = plainName(label || 'Someone');
-		const where = { room: m.meta.room_id, nsfw: m.meta.room_type === 'nsfw' };
+		const where = { room: m.meta.room_id, nsfw: m.meta.room_type === 'nsfw', private: isPrivate };
 		if (!where.room) return;
 		const userKey = m.meta?.sender?.id ? String(m.meta.sender.id) : `${where.room}|${sender}`;
 		const text = (typeof m.meta?.text === 'string' ? m.meta.text : m.text || '').replace(/⁠/g, '').trim();
@@ -625,7 +628,11 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 		url: `${BASE.replace(/^http/, 'ws')}/api/ws?token=${encodeURIComponent(TOKEN)}`,
 		WebSocket: WS,
 		log: console,
-		onOpen: () => send({ type: 'get_state' }),
+		onOpen: () => {
+			// 1-on-1s, where an admin allows this bot (/botprivate): only these reach us.
+			send({ type: 'private_triggers', commands: ['gif', 'red', 'nsfw'], words: Object.keys(TRIGGERS), nsfw_words: Object.keys(NSFW_TRIGGERS) });
+			send({ type: 'get_state' });
+		},
 		onEvent,
 	});
 	return { name: NAME, stop };

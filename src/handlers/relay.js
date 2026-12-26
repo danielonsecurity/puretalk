@@ -71,7 +71,14 @@ export async function handleRelay(msg, user, env, ctx) {
 			return true;
 		}
 
+		msg._gMsgId ||= `gmsg_${Date.now()}_${user.id.slice(-4)}`;
 		await relay1v1(msg, user, partner, env);
+
+		// Bots both of them allow get their commands and trigger words (platform/bots/private.js).
+		const { offerToBots } = await import('../platform/bots/private.js');
+		const offered = offerToBots(env, user, partner, text, msg._gMsgId).catch((e) => console.error('[PRIVATE-BOTS]', e?.message || e));
+		if (ctx?.waitUntil) ctx.waitUntil(offered);
+		else await offered;
 
 		if (triggersWarning) {
 			let warnMsg = t(lang, 'msg_gender_noise_warn');

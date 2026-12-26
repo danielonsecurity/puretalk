@@ -26,6 +26,8 @@ const MAX_TEXT = 4096;
 const RESEND_WINDOW_MS = 10 * 60 * 1000; // a bot's resent message (same client_id) is ignored this long
 const LINK_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+|\b[a-z0-9]+([\-.][a-z0-9]+)*\.[a-z]{2,5}\b)/i;
 const MEDIA_KINDS = new Set(['photo', 'video', 'animation', 'sticker']);
+// From people visiting from another server (their server handed us the file, federation/media.js).
+const VISITOR_KINDS = new Set(['voice', 'audio', 'document', 'video_note']);
 
 function allowedMediaUrl(env, url) {
 	if (typeof url !== 'string' || url.length > 2048) return false;
@@ -77,6 +79,7 @@ function toTelegramUpdateMessage(userId, stored, frame, replyTo) {
 		else if (kind === 'video') msg.video = { file_id: ref };
 		else if (kind === 'animation') msg.animation = { file_id: ref };
 		else if (kind === 'sticker') msg.sticker = { file_id: ref, emoji: frame.media.emoji };
+		else msg[kind] = { file_id: ref, file_name: frame.media.name };
 		if (frame.text) msg.caption = frame.text;
 		msg._webMedia = true;
 	} else {
@@ -119,9 +122,34 @@ async function isRelayingChat(env, userId, text, media) {
 	return !labels.includes(text);
 }
 
-async function handleSend(env, userId, frame, ctx) {
+/** A bot answering in a 1-on-1 (platform/bots/private.js): it isn't in the chat, so nothing here is relayed as its own. */
+async function handlePrivateBotSend(env, userId, frame, reply) {
+	const priv = await import('../bots/private.js');
 	const text = typeof frame.text === 'string' ? frame.text.slice(0, MAX_TEXT) : '';
-	const media = frame.media && MEDIA_KINDS.has(frame.media.kind) ? { kind: frame.media.kind, url: frame.media.url } : null;
+	const media = frame.media && MEDIA_KINDS.has(frame.media.kind) ? { kind: frame.media.kind, url: frame.media.url, emoji: frame.media.emoji } : null;
+	if (!text.trim() && !media) return;
+	let res;
+	if (media && !allowedMediaUrl(env, media.url)) res = { ok: false, error: 'media_not_allowed' };
+	else if (media && isAdultMediaUrl(media.url) && !(await priv.isNsfwChat(env, userId, frame.room))) res = { ok: false, error: 'nsfw_off' };
+	else res = await priv.sendFromBot(env, userId, frame.room, { text, media, reply_to: frame.reply_to });
+	if (!res.ok) reply({ type: 'error', action: 'send', room: frame.room, error: res.error });
+}
+
+async function handleSend(env, userId, frame, ctx, reply = () => {}) {
+	const { isPrivateChatId } = await import('../bots/private.js');
+	if (isPrivateChatId(frame.room) && (await (await import('../bots/index.js')).getBot(env, userId))) return handlePrivateBotSend(env, userId, frame, reply);
+
+
+	const text = typeof frame.text === 'string' ? frame.text.slice(0, MAX_TEXT) : '';
+	let media = frame.media && MEDIA_KINDS.has(frame.media.kind) ? { kind: frame.media.kind, url: frame.media.url } : null;
+	if (!media && VISITOR_KINDS.has(frame.media?.kind)) {
+		const { keyOfOwnMedia } = await import('../storage.js');
+		const { getFederatedAccount } = await import('../federation/host.js');
+		if (keyOfOwnMedia(env, frame.media.url) && (await getFederatedAccount(env, userId))) {
+			media = { kind: frame.media.kind, url: frame.media.url, name: typeof frame.media.name === 'string' ? frame.media.name.replace(/[<>/\\]/g, '').slice(0, 100) : undefined };
+		}
+	}
+	if (media?.kind === 'sticker' && typeof frame.media.emoji === 'string') media.emoji = frame.media.emoji.slice(0, 8);
 	if (!text.trim() && !media) return;
 
 	const account = await getAccount(env, userId);
@@ -215,6 +243,7 @@ const SHELL_ACTIONS = [
 	/^join_lobby_[\w-]+$/,
 	/^(ev|tz)_[\w-]+$/, // What's on (the web app also has its own Events page)
 	/^(view_clubs_board|club_create_init|(club_join_select|club_trial|club_buy|manage_club|club_withdraw|club_set_price_menu|club_prompt_price|club_employees|club_deposit|club_dissolve_confirm|club_dissolve_do|club_edit_name|club_edit_intro|club_edit_rules)_[\w-]+)$/, // clubs
+	/^cbot_menu$/, // bots in 1-on-1s
 	/^fed_(menu|leave)$/,
 	/^fed_visit_[\w.:-]+$/, // visit another server (the web app's Network page)
 	/^confirm_join_room_[\w-]+$/,
@@ -349,12 +378,12 @@ export async function handleWebFrame(env, userId, frame, ctx, reply) {
 			// and confirmed with { type: 'ack', client_id } (sent, or refused with a notice).
 			const cid = typeof frame.client_id === 'string' ? frame.client_id.slice(0, 64) : '';
 			const fromBot = !!cid && !!(await (await import('../bots/index.js')).getBot(env, userId));
-			if (!fromBot) return handleSend(env, userId, frame, ctx);
+			if (!fromBot) return handleSend(env, userId, frame, ctx, reply);
 			const key = `sent:${userId}:${cid}`;
 			const first = await env.DB.prepare('INSERT OR IGNORE INTO cooldowns (key, expires_at) VALUES (?, ?)').bind(key, Date.now() + RESEND_WINDOW_MS).run();
 			if (first?.meta?.changes === 0) return reply({ type: 'ack', client_id: cid, duplicate: true });
 			try {
-				await handleSend(env, userId, frame, ctx);
+				await handleSend(env, userId, frame, ctx, reply);
 			} catch (e) {
 				await env.DB.prepare('DELETE FROM cooldowns WHERE key = ?').bind(key).run().catch(() => {}); // let a retry try again
 				throw e;
@@ -376,6 +405,12 @@ export async function handleWebFrame(env, userId, frame, ctx, reply) {
 					: await wallet.botPay(env, userId, args);
 			if (!res.ok) return reply({ type: 'error', action: frame.type, error: res.error, message: res.message, ref: frame.ref });
 			return reply({ type: frame.type === 'wallet' ? 'wallet' : `${frame.type}_ok`, ...res, ok: undefined, ref: frame.ref });
+		}
+		// A bot says which commands and words it wants from 1-on-1s (platform/bots/private.js).
+		case 'private_triggers': {
+			const res = await (await import('../bots/private.js')).setTriggers(env, userId, frame);
+			if (!res.ok) return reply({ type: 'error', action: frame.type, error: res.error });
+			return reply({ type: 'private_triggers_ok', commands: res.commands, words: res.words });
 		}
 		case 'callback':
 			return handleCallbackFrame(env, userId, frame, ctx);

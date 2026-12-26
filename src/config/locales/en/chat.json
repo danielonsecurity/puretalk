@@ -420,7 +420,7 @@
     "tgg_hello": "👋 Hi! I'm PureTalk. A group admin can send /puretalk to connect this group: you get PureTalk's bots and games here, and (if you like) people from PureTalk can join your chat.",
     "tgg_group": "Telegram group",
     "tgg_settings_off": "🔗 <b>PureTalk · {title}</b>\n\nConnect this group to PureTalk to get its bots and games here (try <code>!hangman</code>), and decide whether PureTalk people may join your chat.\n\n<b>What connecting means:</b> I read this group's messages to pass them on. While the room is <i>Private</i>, only bots see them. Nobody outside sees your Telegram names.",
-    "tgg_settings_on": "🔗 <b>PureTalk · {title}</b>\n\n👁 Visibility: <b>{visibility}</b>\n👥 Audience: <b>{audience}</b>\n🤖 Bots: <b>{bots}</b>\n🆔 Room ID for bots: <code>{room}</code> (tap to copy)\n\n<i>Everyone here can use this group's bots. To talk with PureTalk people, a member needs a PureTalk profile that fits the audience. Adults: PureTalk visitors must be adults with NSFW on. Teens: 13 to 17 only.</i>",
+    "tgg_settings_on": "🔗 <b>PureTalk · {title}</b>\n\n👁 Visibility: <b>{visibility}</b>\n👥 Audience: <b>{audience}</b>\n🤖 Bots: <b>{bots}</b>\n💬 Conversation prompts: <b>{prompts}</b>\n🆔 Room ID for bots: <code>{room}</code> (tap to copy)\n\n<i>Everyone here can use this group's bots. To talk with PureTalk people, a member needs a PureTalk profile that fits the audience. Adults: PureTalk visitors must be adults with NSFW on. Teens: 13 to 17 only.</i>",
     "tgg_vis_private": "Private (this group + bots)",
     "tgg_vis_invite": "Invite link (PureTalk people with the link)",
     "tgg_vis_open": "Open (listed in PureTalk's Communities)",
@@ -695,5 +695,18 @@
     "ev_err_featured_already": "It's already featured.",
     "ev_err_prize_done": "The prize was already given.",
     "ev_err_prize_not_yet": "You can give the prize once the event has started.",
-    "ev_err_prize_who": "Nobody else is on the list yet."
+    "ev_err_prize_who": "Nobody else is on the list yet.",
+    "tgg_prompts_on": "on",
+    "tgg_prompts_off": "off",
+    "btn_tgg_prompts_on": "💬 Conversation prompts: on",
+    "btn_tgg_prompts_off": "💬 Conversation prompts: off",
+    "tgg_bots_switch_hint": "<i>Tap a bot to switch it on ✅ or off 🚫 in this group.</i>",
+    "cbot_title": "🤖 <b>Bots in your 1-on-1 chats</b>\n\nTap a bot to switch it on ✅ or off 🚫. This counts for all your 1-on-1s, and a bot only answers when both of you have it on.\n\n<i>A bot isn't in your chat. It only gets messages that start with one of its commands (like <code>!gif cats</code>) and the words it reacts to (like \"lol\"), without your names or the rest of the chat.</i>",
+    "cbot_none": "<i>No bots for 1-on-1s yet.</i>",
+    "cbot_partner_off": "off in this chat (your partner's choice)",
+    "cbot_off": "off",
+    "btn_cbots": "🤖 Bots: {bots}",
+    "fed_media_too_big": "⚠️ That file is too big to send to someone on another server (20 MB at most).",
+    "fed_media_old_server": "⚠️ {server} runs an older PureTalk that can't receive files yet. Text works.",
+    "fed_media_failed": "⚠️ That file couldn't be sent to the other server. Please try again."
 }

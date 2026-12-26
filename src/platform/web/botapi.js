@@ -9,6 +9,7 @@ import { toHtml, htmlToPlain } from './format.js';
 import * as store from './store.js';
 import { proxyUrlFor, getTelegramFilePath, stickerFormat } from './media.js';
 import { deliverToWeb } from '../realtime.js';
+import { keyOfOwnMedia } from '../storage.js';
 
 const MEDIA_FIELDS = {
 	sendPhoto: ['photo', 'photo'],
@@ -41,6 +42,9 @@ export async function resolveMedia(env, kind, ref, body = {}) {
 		if (/api\.telegram\.org\/file\/bot/i.test(ref)) return null; // never leak the bot token
 		media.url = ref;
 		if (kind === 'sticker') media.format = stickerFormat(ref);
+		if (body._file_name) media.name = body._file_name;
+		// Animated stickers are fetched by script: from our own address, as the media host may not allow that (CORS).
+		if (media.format === 'tgs' && env.MEDIA_BUCKET && keyOfOwnMedia(env, ref)) media.url = `/api/media/files/${keyOfOwnMedia(env, ref)}`;
 		if (kind === 'animation' || (kind === 'photo' && /\.gif(\?|$)/i.test(ref))) media.kind = 'animation';
 		return media;
 	}

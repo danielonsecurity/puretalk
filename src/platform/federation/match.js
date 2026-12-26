@@ -21,6 +21,7 @@
 import { getUser, saveUser } from '../../lib/db.js';
 import { freshUser } from '../../core/user.js';
 import { signRequest } from './keys.js';
+import { MEDIA_KINDS, handOver, mediaOf, putMedia } from './media.js';
 
 const STANDIN_PREFIX = 'fedfed'; // stand-in ids look like 'fedfed..-....-4...-....-............'
 const PENDING_MS = 30_000;
@@ -28,7 +29,6 @@ const OFFER_EVERY_MS = 60_000;
 const OFFERS_PER_TICK = 10;
 const OFFER_FANOUT = 5;
 const TIMEOUT_MS = 6000;
-const MEDIA_KINDS = ['photo', 'video', 'animation', 'sticker', 'voice', 'audio', 'document', 'video_note'];
 
 const json = async (res) => res.json().catch(() => ({}));
 const ctxWait = (p) => (globalThis.ctx?.waitUntil ? globalThis.ctx.waitUntil(p) : p);
@@ -304,23 +304,29 @@ export async function handleConfirm(env, peer, body) {
 
 // --- the chat -----------------------------------------------------------------------
 
-/** What to send for a message: text, or media as a URL the other server can fetch. */
-async function outgoing(env, msg) {
+/** A message the other server can't show natively, as plain text (a location's link is kept). */
+async function asText(msg) {
+	if (msg.text) return msg.text;
+	if (msg.dice) return `${msg.dice.emoji} ${msg.dice.value}`;
+	const { describeUnsupported } = await import('../../handlers/relay/transport.js');
+	const { htmlToPlain } = await import('../web/format.js');
+	return htmlToPlain(describeUnsupported(msg).replace(/<a href="([^"]*)">([^<]*)<\/a>/g, '$2: $1'));
+}
+
+/** What to send for a message: text, or media handed over to the other server (media.js). */
+async function outgoing(env, msg, url) {
+	const media = mediaOf(msg);
+	if (!media) return { text: await asText(msg) };
+	const { kind, ref, emoji, name } = media;
+	const text = msg.caption || '';
+	const given = await handOver(env, url, media);
+	if (given.url) return { media: { kind, url: given.url, emoji, name }, text };
+	if (given.error === 'too_big' || given.error === 'gone') return { undeliverable: given.error, text };
+	// An older server, or the hand-over failed: a link it can fetch (Telegram files: our signed proxy).
 	const base = String(env.PUBLIC_BASE_URL || '').replace(/\/$/, '');
-	const abs = async (ref) => {
-		if (/^https?:\/\//.test(ref)) return ref;
-		if (ref.startsWith('/')) return `${base}${ref}`;
-		const { proxyUrlFor } = await import('../web/media.js'); // a Telegram file: our signed proxy
-		return `${base}${await proxyUrlFor(env, ref)}`;
-	};
-	for (const kind of MEDIA_KINDS) {
-		const m = msg[kind];
-		if (!m) continue;
-		const ref = Array.isArray(m) ? m[m.length - 1]?.file_id : m.file_id;
-		if (!ref) continue;
-		return { media: { kind, url: await abs(String(ref)), emoji: m.emoji }, text: msg.caption || '' };
-	}
-	return { text: msg.text || '' };
+	const { proxyUrlFor } = await import('../web/media.js');
+	const link = /^https?:\/\//.test(ref) ? ref : `${base}${ref.startsWith('/') ? ref : await proxyUrlFor(env, ref)}`;
+	return { media: { kind, url: link, emoji, name }, text };
 }
 
 /**
@@ -329,8 +335,14 @@ async function outgoing(env, msg) {
  */
 export async function forwardToPeer(env, user, standIn, msg) {
 	const url = await peerUrl(env, standIn.peer);
-	const payload = { from: String(user.id), to: standIn.remote_user_id, ...(await outgoing(env, msg)) };
-	if (!payload.text && !payload.media) return true;
+	const { undeliverable, ...content } = url ? await outgoing(env, msg, url) : { text: msg.text || '' };
+	if (undeliverable) {
+		const { sendMessageHTML } = await import('../../lib/telegram.js');
+		const { t } = await import('../../config/locales.js');
+		await sendMessageHTML(user.id, t(user.profile?.botLang || 'en', undeliverable === 'too_big' ? 'fed_media_too_big' : 'fed_media_failed'), env.BOT_TOKEN).catch(() => {});
+	}
+	const payload = { from: String(user.id), to: standIn.remote_user_id, ...content };
+	if (url && !payload.text && !payload.media) return true;
 
 	// The same message id on both servers, so replies thread (the relay's msg_map/msg_link).
 	const { saveMsgMap, saveMsgLink } = await import('../../lib/db.js');
@@ -386,10 +398,8 @@ export async function handleChatSend(env, peer, body) {
 		.replace(/^\//, '∕');
 	const media = body.media;
 	if (media && MEDIA_KINDS.includes(media.kind) && typeof media.url === 'string' && /^https?:\/\//.test(media.url) && media.url.length <= 2048) {
-		if (media.kind === 'photo') msg.photo = [{ file_id: media.url }];
-		else msg[media.kind] = { file_id: media.url, emoji: typeof media.emoji === 'string' ? media.emoji.slice(0, 8) : undefined };
+		putMedia(msg, media);
 		if (text) msg.caption = text;
-		msg._webMedia = true;
 	} else if (text) {
 		msg.text = text;
 	} else {

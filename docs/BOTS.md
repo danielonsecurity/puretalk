@@ -25,7 +25,8 @@ Rules:
 
 - A bot takes its owner's age and NSFW setting, so it only gets into rooms its
   owner could. Bots created by an admin are adults.
-- Bots join rooms and play games; they can't use random 1-on-1 matching.
+- Bots join rooms and play games; they can't use random 1-on-1 matching. An admin
+  can let one answer in people's 1-on-1s ([below](#bots-in-1-on-1-chats)).
 - They are users in every other respect: rate limits, the anti-spam rule,
   reports, blocks and bans apply. Owners answer for their bots.
 - Names like "PureTalk", "Admin" or "Support" are reserved.
@@ -112,10 +113,48 @@ runs.
 
 Teens rooms are SFW rooms: the server refuses 18+ media there (RedGIFs links),
 so such a bot must keep to SFW content, as GifBot does (G-rated GIPHY outside
-18+ rooms). A group's admins can still switch bots off or remove it in
-`/puretalk` → This group's bots, which keeps it out of that group until they add
-it again. Staff can jail it like anyone else. `/boteverywhere BOT_ID off`
+18+ rooms). A group's admins can still switch it off in
+`/puretalk` → This group's bots, which keeps it out of that group until they switch
+it on again. Staff can jail it like anyone else. `/boteverywhere BOT_ID off`
 returns it to the normal rules. `/bots` marks such bots with 🌐.
+
+### What a Telegram group's admins choose
+
+In `/puretalk`, a group's admins switch each bot on ✅ or off 🚫 (This group's bots),
+all bots at once (Bots: on/off), and the conversation prompts PureTalk posts now and
+then (on by default). A bot switched off can't rejoin by itself. "Clear bans" is about
+people and leaves the bots' switches alone.
+
+## Bots in 1-on-1 chats
+
+An admin can let a bot answer in people's 1-on-1s: `/botprivate BOT_ID on` (`off` ends
+it; `/bots` marks such bots with 🔒). The chat stays a chat of two
+(`src/platform/bots/private.js`): the bot isn't in it, and never learns who is.
+
+- **People decide too.** Everyone can switch each bot off for their own 1-on-1s, with
+  `/chatbots` or 🤖 Bots on the chat card. A bot works only while both have it on.
+- **What the bot gets**: text messages that start with one of its commands, whole
+  (`!gif dancing cat`), and for its trigger words only the words found (`lol`), not the
+  message around them. Nothing is kept for a bot that isn't connected.
+- **It declares them** after connecting; without this it gets every `!command` and no words:
+
+  ```json
+  {"type":"private_triggers","commands":["gif","red"],"words":["lol"],"nsfw_words":["kinky"]}
+  ```
+
+  Up to 500 words per list, 40 characters each. `nsfw_words` only count in 18+ chats.
+  The server answers `private_triggers_ok`.
+- **To the bot it looks like a room**, so a bot made for rooms works unchanged:
+  `meta.scope` is `group`, `meta.room_id` a random `dm_…` id (new for every match),
+  `meta.private` is `true` and the sender is always "Someone". It answers with
+  `{"type":"send","room":"dm_…",…}`, and both people get the answer.
+- **It can only answer**: up to 5 messages within 5 minutes of being spoken to, while the
+  same two are still chatting. Otherwise it gets
+  `{"type":"error","action":"send","room":"dm_…","error":"chat_closed"}` (or
+  `too_many_replies`, `nsfw_off`, `media_not_allowed`).
+- **NSFW**: `meta.room_type` is `nsfw` only when both people are adults with NSFW on (and
+  the bot has it on). The server checks again when the bot answers and refuses RedGIFs otherwise.
+- Coins (`charge`, `pay`) don't work there, nor do bots in chats with someone on another server.
 
 ## Melissa
 

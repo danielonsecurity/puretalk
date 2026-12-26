@@ -49,7 +49,7 @@ with, and you can be matched with someone there while both of you stay home.
    /next, ratings, translation and safety checks work as usual. Nothing is
    sent to a stand-in itself; what you write goes to your partner's server
    (`/chat/send`), which shows it to them as coming from you (`Name 🌐yourserver`).
-   Media goes as a URL (Telegram files through your server's signed proxy).
+   Media is handed over as a file (see [Media](#media)).
    Commands are never run on the other server.
 4. When either side leaves, however it happens, the other server is told
    (`/chat/end`) and your partner gets the usual "left" message.
@@ -117,11 +117,19 @@ Visiting is available from Node servers (Docker/VPS) today. Cloudflare
 deployments can be hosts; acting as a home there needs an outbound socket per
 visiting user (a Durable Object) and is not built yet.
 
+## Media
+
+Photos, videos, GIFs, stickers (animated ones too), voice messages, audio, round
+videos and documents work in 1-on-1s across servers and while visiting, from Telegram
+and the web. Your server sends the file itself to the other one (`POST
+/api/federation/v1/media/<ext>`, signed, 20 MB at most, 60 a minute per server), which
+keeps its own copy, deletes it with its other uploads (48 hours by default) and shows it
+like any file sent there. So a server without a public address can send media too.
+GIPHY and RedGIFs links go as links.
+
+Both servers need this version. In 1-on-1s an older server gets a link instead, as
+before; when visiting one, you're told that it can't receive files.
+
 ## Not yet
 
-- Media uploaded on the home server reaches the host only if the host can load
-  it (`MEDIA_PUBLIC_URL` must be public and allowed by the host). GIFs from
-  Giphy work.
-- Telegram users who are visiting can't send Telegram photos, because the host
-  can't read the home bot's files.
 - The guest has its own coin wallet on the host.

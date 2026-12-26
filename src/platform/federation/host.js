@@ -10,6 +10,7 @@
 //   GET  /api/federation/v1/peers    signed: servers we federate with (open mode only)
 //   POST /api/federation/v1/visit    signed: { user } -> { user_id, token }
 //   POST /api/federation/v1/leave    signed: { remote_user_id }
+//   POST /api/federation/v1/media/<ext>   signed: a file one of its users sends here (media.js)
 //   POST /api/federation/v1/match/offer|confirm, /chat/send|end   1-on-1 across servers (match.js)
 
 import { serverKey, verifyRequest } from './keys.js';
@@ -142,6 +143,18 @@ export async function handleFederationRequest(request, env) {
 	}
 
 	if (request.method !== 'POST') return json({ error: 'not_found' }, 404);
+
+	if (url.pathname.startsWith('/api/federation/v1/media/')) {
+		try {
+			const { receiveMedia } = await import('./media.js');
+			const { status, data } = await receiveMedia(env, request, (bytes) => authorizePeer(env, request, bytes));
+			return json(data, status);
+		} catch (e) {
+			if (!e?.status) console.error('[FEDERATION-MEDIA]', e?.message || e);
+			return json({ error: e?.error || 'internal' }, e?.status || 500);
+		}
+	}
+
 	const body = await request.text();
 	if (body.length > 16 * 1024) return json({ error: 'too_large' }, 413);
 

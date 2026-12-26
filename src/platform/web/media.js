@@ -5,25 +5,10 @@
 //   /api/media/tg/<file_id>?s=<hmac>
 // and this Worker streams the file from Telegram.
 
+import { CONTENT_TYPES } from '../storage.js';
+
 const FILE_PATH_TTL_MS = 50 * 60 * 1000; // Telegram file paths are valid for >= 1 hour
 const MAX_PROXY_BYTES = 20 * 1024 * 1024; // Bot API download limit
-
-const CONTENT_TYPES = {
-	jpg: 'image/jpeg',
-	jpeg: 'image/jpeg',
-	png: 'image/png',
-	webp: 'image/webp',
-	gif: 'image/gif',
-	mp4: 'video/mp4',
-	webm: 'video/webm',
-	mov: 'video/quicktime',
-	tgs: 'application/x-tgsticker',
-	oga: 'audio/ogg',
-	ogg: 'audio/ogg',
-	mp3: 'audio/mpeg',
-	m4a: 'audio/mp4',
-	pdf: 'application/pdf',
-};
 
 const keyCache = new Map();
 
@@ -93,7 +78,8 @@ export function extOf(path) {
 }
 
 export function contentTypeFor(path) {
-	return CONTENT_TYPES[extOf(path)] || 'application/octet-stream';
+	const ext = extOf(path);
+	return CONTENT_TYPES[ext === 'oga' ? 'ogg' : ext] || 'application/octet-stream';
 }
 
 /** Sticker format from a Telegram file path or URL: 'tgs' | 'webm' | 'webp' | other ext. */
@@ -130,6 +116,7 @@ export async function handleTelegramMediaProxy(request, env) {
 			'Content-Type': contentTypeFor(path),
 			'Cache-Control': 'private, max-age=86400, immutable',
 			'X-Content-Type-Options': 'nosniff',
+			'Access-Control-Allow-Origin': '*', // signed links; web apps of other servers show these too
 		},
 	});
 }

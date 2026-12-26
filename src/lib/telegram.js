@@ -257,11 +257,83 @@ function stripPrivate(body) {
 	return out;
 }
 
+// ---------------------------------------------------------------------------
+// Files stored on this server (or, while visiting, on the host): Telegram takes a URL for
+// photos, videos and GIFs, but wants round videos, animated stickers, voice messages and
+// most documents uploaded. The first send uploads; the file id it returns serves the rest.
+// ---------------------------------------------------------------------------
+
+const FILE_FIELD = { sendPhoto: 'photo', sendVideo: 'video', sendAnimation: 'animation', sendSticker: 'sticker', sendDocument: 'document', sendVoice: 'voice', sendAudio: 'audio', sendVideoNote: 'video_note' };
+const BY_URL = new Set(['sendPhoto', 'sendVideo', 'sendAnimation']);
+const UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
+const uploads = new Map(); // `${method}|${url}` -> Promise<file id or null>
+
+async function downloadFile(env, url, from) {
+	const { keyOfOwnMedia, readMedia } = await import('../platform/storage.js');
+	const key = keyOfOwnMedia(env, url);
+	if (key) return (await readMedia(env, key, UPLOAD_MAX_BYTES)).bytes || null;
+	if (!from) return null;
+	const res = await fetch(from, { redirect: 'error', signal: AbortSignal.timeout(20000) });
+	if (!res.ok || Number(res.headers.get('Content-Length') || 0) > UPLOAD_MAX_BYTES) return null;
+	return new Uint8Array(await res.arrayBuffer());
+}
+
+const sentFileId = (method, r) => (method === 'sendPhoto' ? r?.photo?.at(-1)?.file_id : r?.[FILE_FIELD[method]]?.file_id) || null;
+
+/** Sends a stored file as an upload (or by the id of its first upload). Null: not a file we can read. */
+async function sendAsFile(method, body, token, env) {
+	const field = FILE_FIELD[method];
+	const url = body[field];
+	const key = `${method}|${url}`;
+	const again = async (id) => callTelegramJson(method, { ...body, [field]: id }, token, env);
+	// Several people get the same file at once: one uploads, the others wait for its id.
+	// (A loop: if that upload fails, exactly one of them takes over.)
+	while (uploads.has(key)) {
+		const known = await uploads.get(key);
+		if (known) return again(known);
+	}
+
+	let done;
+	uploads.set(key, new Promise((r) => (done = r)));
+	if (uploads.size > 500) uploads.delete(uploads.keys().next().value);
+	let id = null;
+	try {
+		const bytes = await downloadFile(env, url, body._download);
+		if (!bytes) return null;
+		const { CONTENT_TYPES } = await import('../platform/storage.js');
+		const ext = new URL(url).pathname.split('.').pop();
+		const form = new FormData();
+		for (const [k, v] of Object.entries(stripPrivate(body))) if (k !== field) form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+		const name = body._file_name || `${field}.${CONTENT_TYPES[ext] ? ext : 'bin'}`;
+		form.append(field, new Blob([bytes], { type: CONTENT_TYPES[ext] || 'application/octet-stream' }), name);
+		const res = await callTelegramJson(method, body, token, env, form);
+		id = res?.ok ? sentFileId(method, res.result) : null;
+		return res;
+	} catch (e) {
+		console.error('[TG-UPLOAD]', method, e?.message || e);
+		return null;
+	} finally {
+		if (!id) uploads.delete(key);
+		done(id);
+	}
+}
+
 export async function callTelegram(method, body, token, env) {
+	const url = FILE_FIELD[method] ? body[FILE_FIELD[method]] : null;
+	if (typeof url !== 'string' || !/^https?:\/\//.test(url)) return callTelegramJson(method, body, token, env);
+	if (!BY_URL.has(method)) return (await sendAsFile(method, body, token, env)) || callTelegramJson(method, body, token, env);
+	const res = await callTelegramJson(method, body, token, env);
+	// Telegram couldn't fetch it (too big for a URL, or this server isn't public): upload it.
+	if (res && !res.ok && res.error_code === 400 && /URL|webpage|wrong type|file/i.test(res.description || '')) return (await sendAsFile(method, body, token, env)) || res;
+	return res;
+}
+
+/** @param form a FormData to send instead of the JSON body (file uploads) */
+async function callTelegramJson(method, body, token, env, form = null) {
 	const payload = stripPrivate(body);
 	const MAX_RETRIES = 2;
 	const RETRY_DELAY_MS = 1500;
-	const TIMEOUT_MS = 15000;
+	const TIMEOUT_MS = form ? 45000 : 15000;
 
 	for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
 		const controller = new AbortController();
@@ -270,8 +342,8 @@ export async function callTelegram(method, body, token, env) {
 		try {
 			const res = await fetch(`${API_BASE}${token}/${method}`, {
 				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(payload),
+				headers: form ? {} : { 'Content-Type': 'application/json' }, // a form sets its own
+				body: form || JSON.stringify(payload),
 				signal: controller.signal,
 			});
 
@@ -310,7 +382,7 @@ export async function callTelegram(method, body, token, env) {
 			clearTimeout(timeoutId);
 
 			if (e.name === 'AbortError') {
-				console.warn(`[TG FETCH TIMEOUT] ${method} aborted after 15s (Attempt ${attempt + 1}/${MAX_RETRIES + 1}).`);
+				console.warn(`[TG FETCH TIMEOUT] ${method} aborted after ${TIMEOUT_MS / 1000}s (Attempt ${attempt + 1}/${MAX_RETRIES + 1}).`);
 				return null;
 			}
 

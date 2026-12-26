@@ -134,6 +134,10 @@ export async function sendMatchedCard(chatId, me, partner, token, icebreakerKey)
 		}
 	}
 
+	const { botsButton } = await import('../platform/bots/private.js');
+	const botsBtn = await botsButton(globalThis.env, { ...me, state: 'in_1v1', partnerId }, partnerId).catch(() => null);
+	if (botsBtn) buttons.push([botsBtn]);
+
 	buttons.push([
 		{ text: t(lang, 'btn_next'), callback_data: 'do_next' },
 		{ text: t(lang, 'btn_stop'), callback_data: 'do_stop' },

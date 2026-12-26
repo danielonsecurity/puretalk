@@ -6,6 +6,7 @@
 //   message_maps / message_links  48 h   (reply threading, report-by-reply)
 //   room_messages                  1 h    (legacy web polling; unused by current code)
 //   web_messages                  24 h    (person-to-person messages are dropped as soon as delivered)
+//   bot_private_chats             48 h   after a bot was last spoken to in that 1-on-1
 //   cooldowns, user_sessions      when expired
 //   blurred circles (kv_store)    48 h    (video ids of circles re-sent blurred to Telegram)
 //   fed_msg_map                   when the visit ends
@@ -71,6 +72,8 @@ export async function purgeEphemeral(env, now = Date.now()) {
 	// Ids of circles re-sent blurred to Telegram (handlers/relay/transport.js): only needed while the chat is.
 	out.blurred_circles = await run(env, "DELETE FROM kv_store WHERE key LIKE 'spoiler_video:%' AND updated_at < ?", now - 2 * 24 * 3600 * 1000);
 	out.bot_senders = await run(env, `DELETE FROM bot_senders WHERE rowid IN (SELECT rowid FROM bot_senders WHERE created_at < ? LIMIT ${BATCH})`, now - 2 * 24 * 3600 * 1000);
+	// Which pair a bot's 1-on-1 id stands for (platform/bots/private.js).
+	out.bot_private_chats = await run(env, 'DELETE FROM bot_private_chats WHERE last_at < ?', now - 2 * 24 * 3600 * 1000);
 	out.coin_requests = await run(env, "UPDATE coin_requests SET status = 'expired' WHERE status = 'pending' AND created_at < ?", now - 10 * 60 * 1000);
 	out.user_sessions = await run(env, 'DELETE FROM user_sessions WHERE expires_at < ?', now);
 	out.mirror_map = await run(env, `DELETE FROM mirror_map WHERE rowid IN (SELECT rowid FROM mirror_map WHERE created_at < ? LIMIT ${BATCH})`, cut);

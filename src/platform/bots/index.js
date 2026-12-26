@@ -31,7 +31,7 @@ export async function listBots(env, { fresh = false } = {}) {
 	const bots = new Map();
 	const owners = new Set();
 	try {
-		const { results } = await env.DB.prepare('SELECT user_id, kind, name, owner_id, last_seen, everywhere FROM bots').all();
+		const { results } = await env.DB.prepare('SELECT user_id, kind, name, owner_id, last_seen, everywhere, private_chats, private_triggers FROM bots').all();
 		for (const r of results || []) {
 			bots.set(String(r.user_id), r);
 			if (r.owner_id) owners.add(String(r.owner_id));
@@ -41,6 +41,11 @@ export async function listBots(env, { fresh = false } = {}) {
 	cache.bots = bots;
 	cache.owners = owners;
 	return bots;
+}
+
+/** After changing the bots table: read it again next time. */
+export function forgetBots() {
+	cache.at = 0;
 }
 
 /** Does this user own any bots? (cached, so it's cheap to ask on every save) */
@@ -170,6 +175,8 @@ export async function deleteBot(env, actor, botId) {
 	await revokeBotTokens(env, botId);
 	await env.DB.prepare('DELETE FROM bots WHERE user_id = ?').bind(String(botId)).run();
 	await env.DB.prepare('DELETE FROM room_members WHERE user_id = ?').bind(String(botId)).run(); // all its rooms
+	await env.DB.prepare('DELETE FROM bot_private_chats WHERE bot_id = ?').bind(String(botId)).run();
+	await env.DB.prepare('DELETE FROM user_bots_off WHERE bot_id = ?').bind(String(botId)).run();
 	await env.DB.prepare("UPDATE users SET state = 'deactivated', group_id = NULL, partner_id = NULL WHERE id = ?").bind(String(botId)).run();
 	cache.at = 0;
 	return { ok: true };

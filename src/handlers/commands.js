@@ -348,6 +348,26 @@ export async function handleCommands(msg, user, env, ctx) {
 		);
 	}
 
+	// Admins: a bot that answers in 1-on-1s (platform/bots/private.js).
+	if (cmd === '/botprivate' && user.isAdmin) {
+		const [botId, mode = 'on'] = parts.slice(1);
+		if (!botId || !['on', 'off'].includes(mode)) return sendMessageHTML(chatId, 'Usage: <code>/botprivate BOT_ID on|off</code> (see /bots)', token);
+		const r = await (await import('../platform/bots/private.js')).setBotPrivate(env, user, botId, mode === 'on');
+		if (!r.ok) return sendMessageHTML(chatId, '❌ No such bot.', token);
+		return sendMessageHTML(
+			chatId,
+			mode === 'on'
+				? `🔒 <b>${esc(r.name)}</b> answers in 1-on-1s now, where both people allow it. It only gets its own commands and trigger words, not the chat. People switch it off with /chatbots.`
+				: `🔒 <b>${esc(r.name)}</b> no longer answers in 1-on-1s.`,
+			token,
+		);
+	}
+	// Everyone: which bots may answer in your 1-on-1s.
+	if (cmd === '/chatbots') {
+		const { txt, buttons } = await (await import('../platform/bots/private.js')).botsMenu(env, user);
+		return sendMessageHTML(chatId, txt, token, { reply_markup: { inline_keyboard: buttons } });
+	}
+
 	if (['/newbot', '/mybots', '/bottoken', '/deletebot', '/bots'].includes(cmd)) {
 		const bots = await import('../platform/bots/index.js');
 		const ERR = {
@@ -387,7 +407,7 @@ export async function handleCommands(msg, user, env, ctx) {
 		const lines = await Promise.all(
 			list.map(async (b) => {
 				const status = bots.botStatus(lang, b, now, t);
-				return `• <b>${esc(b.name)}</b> <code>${b.user_id}</code>${b.kind !== 'external' ? ` (${b.kind})` : ''}${b.everywhere ? ' 🌐' : ''} · ${await balanceOf(env, b.user_id)} 🪙${status ? ` · ${status}` : ''}`;
+				return `• <b>${esc(b.name)}</b> <code>${b.user_id}</code>${b.kind !== 'external' ? ` (${b.kind})` : ''}${b.everywhere ? ' 🌐' : ''}${b.private_chats ? ' 🔒' : ''} · ${await balanceOf(env, b.user_id)} 🪙${status ? ` · ${status}` : ''}`;
 			}),
 		);
 		if (cmd === '/mybots' && lines.length) lines.push('', '🪙 Fund a bot with <code>/botfund BOT_ID AMOUNT</code>, take coins back with <code>/botwithdraw BOT_ID AMOUNT</code>. Bots can charge and pay people, never make coins.');

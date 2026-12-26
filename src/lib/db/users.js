@@ -271,6 +271,8 @@ export async function saveUser(env, userId, user) {
 			env.DB.prepare('DELETE FROM blocks WHERE user_id = ?').bind(uuid),
 			env.DB.prepare('DELETE FROM user_no_trans WHERE user_id = ?').bind(uuid),
 		];
+		// Out of a 1-on-1: the ids bots knew it by stop working (platform/bots/private.js).
+		if (user.state !== 'in_1v1') batchQueries.push(env.DB.prepare('DELETE FROM bot_private_chats WHERE user_a = ? OR user_b = ?').bind(uuid, uuid));
 
 		(p.languages || []).forEach((l) =>
 			batchQueries.push(env.DB.prepare('INSERT INTO user_languages (user_id, language_code) VALUES (?, ?)').bind(uuid, l)),

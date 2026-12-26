@@ -109,7 +109,7 @@ async function noteIfBot(env, targetId, msgId, authorId, roomId) {
 export async function sendContent(env, targetId, msg, content, opts) {
 	const token = env.BOT_TOKEN;
 	const { header = '', textHtml = '', replyId, spoiler, meta, lang = 'en', stickerLabel } = opts;
-	const base = { chat_id: targetId, reply_to_message_id: replyId, _meta: meta };
+	const base = { chat_id: targetId, reply_to_message_id: replyId, _meta: meta, _file_name: msg.document?.file_name || msg.audio?.file_name };
 
 	switch (content.kind) {
 		case 'text':
@@ -200,7 +200,7 @@ async function sendBlurredCircle(env, targetId, noteFileId, body) {
 	try {
 		const { proxyUrlFor } = await import('../../platform/web/media.js');
 		const base = String(env.PUBLIC_BASE_URL || 'https://puretalk.chat').replace(/\/$/, '');
-		const res = await send(`${base}${await proxyUrlFor(env, noteFileId)}`);
+		const res = await send(/^https?:/.test(noteFileId) ? noteFileId : `${base}${await proxyUrlFor(env, noteFileId)}`); // a URL: from another server
 		const id = res?.ok ? res.result?.video?.file_id : null;
 		if (id) await putKV(env, key, id);
 		done(id || null);

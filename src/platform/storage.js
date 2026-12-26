@@ -18,6 +18,24 @@ export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const PUT_TTL_MS = 30 * 60 * 1000;
 const KEY_RE = /^[0-9a-f-]{36}\.[a-z0-9]{2,5}$/;
 
+/** What a stored file is served as, by extension. Nothing here runs in a browser (no html, svg). */
+export const CONTENT_TYPES = {
+	jpg: 'image/jpeg',
+	jpeg: 'image/jpeg',
+	png: 'image/png',
+	webp: 'image/webp',
+	gif: 'image/gif',
+	mp4: 'video/mp4',
+	webm: 'video/webm',
+	mov: 'video/quicktime',
+	tgs: 'application/x-tgsticker',
+	ogg: 'audio/ogg',
+	mp3: 'audio/mpeg',
+	m4a: 'audio/mp4',
+	pdf: 'application/pdf',
+	bin: 'application/octet-stream', // any other document
+};
+
 function s3Config(env) {
 	const accessKeyId = env.S3_ACCESS_KEY_ID || env.R2_ACCESS_KEY_ID;
 	const secretAccessKey = env.S3_SECRET_ACCESS_KEY || env.R2_SECRET_ACCESS_KEY;
@@ -48,6 +66,48 @@ export function mediaOrigins(env) {
 	} catch {
 		return [];
 	}
+}
+
+/** The key of a file stored here, from its public URL (or null: not ours). */
+export function keyOfOwnMedia(env, url) {
+	if (typeof url !== 'string') return null;
+	const key = url.split('/').pop();
+	return KEY_RE.test(key) && url === mediaPublicUrl(env, key) ? key : null;
+}
+
+/** Stores a file the server itself received. Returns its public URL, or null without storage. */
+export async function storeMedia(env, key, bytes) {
+	const contentType = CONTENT_TYPES[key.split('.').pop()];
+	if (!KEY_RE.test(key) || !contentType) return null;
+	if (s3Config(env)) {
+		const res = await fetch(await createUploadUrl(env, key, contentType), { method: 'PUT', headers: { 'Content-Type': contentType }, body: bytes });
+		if (!res.ok) throw new Error(`storage: HTTP ${res.status}`);
+	} else {
+		if (!env.MEDIA_BUCKET) return null;
+		await env.MEDIA_BUCKET.put(key, bytes, { httpMetadata: { contentType } });
+	}
+	return mediaPublicUrl(env, key);
+}
+
+/** Reads a stored file: { bytes } or { error: 'gone' | 'too_big' }. */
+export async function readMedia(env, key, maxBytes = MAX_UPLOAD_BYTES) {
+	let size, body;
+	if (env.MEDIA_BUCKET) {
+		const obj = await env.MEDIA_BUCKET.get(key);
+		if (!obj) return { error: 'gone' };
+		({ size, body } = obj);
+	} else {
+		const res = await fetch(mediaPublicUrl(env, key));
+		if (!res.ok) return { error: 'gone' };
+		size = Number(res.headers.get('Content-Length') || 0);
+		body = res.body;
+	}
+	if (size > maxBytes) {
+		await body?.cancel?.().catch(() => {});
+		return { error: 'too_big' };
+	}
+	const bytes = new Uint8Array(await new Response(body).arrayBuffer());
+	return bytes.byteLength > maxBytes ? { error: 'too_big' } : { bytes };
 }
 
 async function hmac(env, data) {
@@ -118,6 +178,7 @@ export async function handleMediaFile(request, env) {
 			'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream',
 			'Cache-Control': 'public, max-age=31536000, immutable',
 			'X-Content-Type-Options': 'nosniff',
+			'Access-Control-Allow-Origin': '*', // web apps of other servers show these too (animated stickers are fetched by script)
 		},
 	});
 }

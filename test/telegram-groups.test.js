@@ -267,12 +267,53 @@ describe('a bot in every group (/boteverywhere)', () => {
 		expect(await inRoom()).toBe(false);
 		await placeEverywhereBots(h.env);
 		expect(await inRoom()).toBe(false);
-		await press(7001, 'tgg_unbanall');
+		await press(7001, 'tgg_unbanall'); // people only: a bot switched off stays off
 		await placeEverywhereBots(h.env);
+		expect(await inRoom()).toBe(false);
+		await press(7001, 'tgg_botsmenu');
+		const row = h.telegram.to(GROUP, 'editMessageText').at(-1).body.reply_markup.inline_keyboard.flat().find((b) => b.text === '🚫 React');
+		expect(row.callback_data).toBe(`tgg_badd_${userId}`);
+		await press(7002, row.callback_data); // not a group admin
+		expect(await inRoom()).toBe(false);
+		await press(7001, row.callback_data);
 		expect(await inRoom()).toBe(true);
 
 		// Off: it leaves the groups it could only be in because of this.
 		await bots.setBotEverywhere(h.env, { id: 'admin', isAdmin: true }, userId, false);
 		expect(await inRoom()).toBe(false);
+	});
+});
+
+describe('what a group’s admins switch', () => {
+	it('conversation prompts: on by default, off when an admin says so', async () => {
+		await connected();
+		await botIn('global_sfw_lounge');
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const adminAcc = await h.db.prepare('SELECT id FROM identities WHERE telegram_id = ?').bind('7001').first();
+		const mine = await createBot(h.env, { name: 'HangBot', ownerId: adminAcc.id });
+		await press(7001, `tgg_badd_${mine.userId}`);
+		const { handleGroupHeartbeat } = await import('../src/core/groups.js');
+		let before = groupPosts().length;
+		await handleGroupHeartbeat(h.env, true);
+		expect(groupPosts().length).toBe(before + 1);
+
+		await press(7001, 'tgg_prompts');
+		expect(h.telegram.to(GROUP, 'editMessageText').at(-1).body.text).toMatch(/Conversation prompts: <b>off<\/b>/);
+		before = groupPosts().length;
+		await handleGroupHeartbeat(h.env, true);
+		expect(groupPosts().length).toBe(before);
+	});
+
+	it('a bot switched off can’t come back by itself; the admin switches it on again', async () => {
+		await connected();
+		const { createBot } = await import('../src/platform/bots/index.js');
+		const { botJoin } = await import('../src/platform/bots/rooms.js');
+		const owner = await h.telegramUser(7055, { nickname: 'Olga' }); // a member of the group with a bot
+		const { userId } = await createBot(h.env, { name: 'OlgaBot', ownerId: owner.id });
+		expect((await botJoin(h.env, userId, ROOM)).ok).toBe(true);
+		await press(7001, `tgg_brm_${userId}`);
+		expect((await botJoin(h.env, userId, ROOM)).ok).toBe(false);
+		await press(7001, `tgg_badd_${userId}`);
+		expect((await botJoin(h.env, userId, ROOM)).already).toBe(true);
 	});
 });

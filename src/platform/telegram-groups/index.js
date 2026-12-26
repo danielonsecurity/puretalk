@@ -11,8 +11,8 @@
 //   play with bots in the group, but only bots see what they write. Talking with
 //   PureTalk people needs a profile whose age fits the room's audience.
 // - Settings (group admins only): visibility private / invite / open, audience
-//   adults (NSFW allowed, when the server allows it) or teens, bots allowed, and
-//   the group's own bots (added by its admins). People show as "Ana · 👥 Group".
+//   adults (NSFW allowed, when the server allows it) or teens, bots allowed (each
+//   one on or off, and the group's own added by its admins), conversation prompts on/off. People show as "Ana · 👥 Group".
 // - Posts into a group are limited to ~15 a minute; above that they're bundled.
 // - Group admins can /ptban someone by replying to their post; PureTalk rules
 //   (reports, jail, bans) apply to everyone talking across.
@@ -257,6 +257,7 @@ function settingsText(g, lang, title) {
 		visibility: t(lang, `tgg_vis_${g.visibility}`),
 		audience: t(lang, `tgg_aud_${g.audience}`),
 		bots: t(lang, g.bots_allowed ? 'tgg_bots_on' : 'tgg_bots_off'),
+		prompts: t(lang, g.prompts ? 'tgg_prompts_on' : 'tgg_prompts_off'),
 	});
 }
 
@@ -269,9 +270,10 @@ async function settingsButtons(env, g, lang) {
 			{ text: t(lang, 'btn_tgg_bots_menu'), callback_data: 'tgg_botsmenu' },
 			{ text: t(lang, g.bots_allowed ? 'btn_tgg_bots_on' : 'btn_tgg_bots_off'), callback_data: 'tgg_bots' },
 		],
+		[{ text: t(lang, g.prompts ? 'btn_tgg_prompts_on' : 'btn_tgg_prompts_off'), callback_data: 'tgg_prompts' }],
 	];
 	if (g.visibility !== 'private') rows.push([{ text: t(lang, 'btn_tgg_link'), callback_data: 'tgg_link' }]);
-	const bans = await env.DB.prepare('SELECT COUNT(*) n FROM tg_group_bans WHERE room_id = ?').bind(g.room_id).first();
+	const bans = await env.DB.prepare('SELECT COUNT(*) n FROM tg_group_bans WHERE room_id = ? AND user_id NOT IN (SELECT user_id FROM bots)').bind(g.room_id).first();
 	if (bans?.n) rows.push([{ text: t(lang, 'btn_tgg_clear_bans', { count: bans.n }), callback_data: 'tgg_unbanall' }]);
 	rows.push([{ text: t(lang, 'btn_tgg_disconnect'), callback_data: 'tgg_off' }]);
 	return rows;
@@ -311,27 +313,27 @@ async function groupCallback(env, cb, ctx) {
 			g = await update(env, g, { audience: g.audience === 'teens' ? 'adults' : 'teens' });
 		} else if (data === 'tgg_bots') {
 			g = await update(env, g, { bots_allowed: g.bots_allowed ? 0 : 1 });
+		} else if (data === 'tgg_prompts') {
+			g = await update(env, g, { prompts: g.prompts ? 0 : 1 });
 		} else if (data === 'tgg_link') {
 			await answerCallback(cb.id, token);
 			return sendMessageHTML(chatId, t(lang, 'tgg_invite_link', { link: startLink(g.room_id) }), token, { disable_web_page_preview: true });
 		} else if (data === 'tgg_botsmenu' || data.startsWith('tgg_badd_') || data.startsWith('tgg_brm_')) {
+			const botId = data.replace(/^tgg_(badd|brm|botsmenu)_?/, '');
 			if (data.startsWith('tgg_badd_')) {
-				const botId = data.slice('tgg_badd_'.length);
-				const owned = await env.DB.prepare('SELECT 1 FROM bots WHERE user_id = ? AND owner_id = ?').bind(botId, member.id).first();
-				if (!owned) return answerCallback(cb.id, token, t(lang, 'err_access_denied'), true);
+				if (!(await canSwitchOn(env, g, member, botId))) return answerCallback(cb.id, token, t(lang, 'err_access_denied'), true);
+				if (!g.bots_allowed) return answerCallback(cb.id, token, t(lang, 'tgg_bots_switched_off'), true);
 				await env.DB.prepare('INSERT OR IGNORE INTO tg_group_bots (room_id, bot_id, added_by, created_at) VALUES (?, ?, ?, ?)').bind(g.room_id, botId, member.id, Date.now()).run();
 				await env.DB.prepare('DELETE FROM tg_group_bans WHERE room_id = ? AND user_id = ?').bind(g.room_id, botId).run();
 				const { botJoin } = await import('../bots/rooms.js');
 				const r = await botJoin(env, botId, g.room_id);
 				if (!r.ok) return answerCallback(cb.id, token, (r.message || r.error).replace(/<[^>]+>/g, ''), true);
 			} else if (data.startsWith('tgg_brm_')) {
-				const botId = data.slice('tgg_brm_'.length);
+				if (!(await (await import('../bots/index.js')).getBot(env, botId)) || botId === g.seat_id) return answerCallback(cb.id, token, t(lang, 'err_access_denied'), true);
 				await env.DB.prepare('DELETE FROM tg_group_bots WHERE room_id = ? AND bot_id = ?').bind(g.room_id, botId).run();
-				// A bot that goes in every group would be put back next minute: this group bans it.
-				// (Adding it again here, or "unban all", lets it back.)
-				if ((await (await import('../bots/index.js')).getBot(env, botId))?.everywhere) {
-					await env.DB.prepare('INSERT OR IGNORE INTO tg_group_bans (room_id, user_id, created_at) VALUES (?, ?, ?)').bind(g.room_id, botId, Date.now()).run();
-				}
+				// Off stays off: its program can't rejoin, and a bot that goes in every group isn't
+				// put back, until an admin switches it on here again.
+				await env.DB.prepare('INSERT OR IGNORE INTO tg_group_bans (room_id, user_id, created_at) VALUES (?, ?, ?)').bind(g.room_id, botId, Date.now()).run();
 				const { botLeave } = await import('../bots/rooms.js');
 				await botLeave(env, botId, g.room_id);
 			}
@@ -341,7 +343,8 @@ async function groupCallback(env, cb, ctx) {
 		} else if (data === 'tgg_menu') {
 			// back to the settings (re-drawn below)
 		} else if (data === 'tgg_unbanall') {
-			await env.DB.prepare('DELETE FROM tg_group_bans WHERE room_id = ?').bind(g.room_id).run();
+			// People only: bots switched off here have their own switch (This group's bots).
+			await env.DB.prepare('DELETE FROM tg_group_bans WHERE room_id = ? AND user_id NOT IN (SELECT user_id FROM bots)').bind(g.room_id).run();
 		} else if (data === 'tgg_off') {
 			await disconnect(env, g, member);
 			g = await groupByChat(env, chatId);
@@ -532,22 +535,38 @@ async function checkBotJoin(env, g, bot, lang) {
 	return { ok: false, message: t(lang, 'tgg_err_bot_not_added') };
 }
 
-/** The bots in a group's room, and the ones the pressing admin owns that could be added. */
-async function botsScreen(env, g, admin, lang) {
-	const { results: inRoom } = await env.DB.prepare(
-		"SELECT b.user_id, b.name FROM room_members rm JOIN bots b ON b.user_id = rm.user_id WHERE rm.room_id = ? AND b.kind != 'tg_group' ORDER BY b.name",
+/** A group admin may switch on: their own bots, bots offered to every group, and ones this group switched off. */
+async function canSwitchOn(env, g, admin, botId) {
+	return !!(await env.DB.prepare(
+		`SELECT 1 FROM bots b WHERE b.user_id = ? AND b.kind != 'tg_group' AND (b.owner_id = ? OR b.everywhere = 1
+		   OR EXISTS (SELECT 1 FROM tg_group_bans x WHERE x.room_id = ? AND x.user_id = b.user_id))`,
 	)
-		.bind(g.room_id)
+		.bind(botId, admin.id, g.room_id)
+		.first());
+}
+
+/** A group's bots with a switch each: on (in its room), off (switched off, or offered to every group), and the admin's own. */
+async function botsScreen(env, g, admin, lang) {
+	const { results } = await env.DB.prepare(
+		`SELECT b.user_id, b.name,
+		   EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id = ? AND rm.user_id = b.user_id) AS is_on,
+		   (b.everywhere = 1 OR EXISTS (SELECT 1 FROM tg_group_bans x WHERE x.room_id = ? AND x.user_id = b.user_id)) AS known,
+		   (b.owner_id = ?) AS mine
+		 FROM bots b WHERE b.kind != 'tg_group' ORDER BY b.name`,
+	)
+		.bind(g.room_id, g.room_id, admin.id)
 		.all();
-	const here = new Set((inRoom || []).map((b) => b.user_id));
-	const { results: mine } = await env.DB.prepare("SELECT user_id, name FROM bots WHERE owner_id = ? AND kind = 'external' ORDER BY name").bind(admin.id).all();
-	const addable = (mine || []).filter((b) => !here.has(b.user_id));
+	const on = (results || []).filter((b) => b.is_on);
+	const off = (results || []).filter((b) => !b.is_on && b.known);
+	const addable = (results || []).filter((b) => !b.is_on && !b.known && b.mine);
 	let txt = t(lang, 'tgg_bots_title', { title: esc(g.title || '') });
-	txt += `\n\n${inRoom?.length ? inRoom.map((b) => `🤖 <b>${esc(b.name)}</b>`).join('\n') : t(lang, 'tgg_bots_none')}`;
+	const lines = [...on.map((b) => `✅ <b>${esc(b.name)}</b>`), ...off.map((b) => `🚫 <b>${esc(b.name)}</b>`)];
+	txt += `\n\n${lines.length ? `${lines.join('\n')}\n\n${t(lang, 'tgg_bots_switch_hint')}` : t(lang, 'tgg_bots_none')}`;
 	txt += `\n\n${t(lang, 'tgg_bots_howto', { room: g.room_id, link: 'https://puretalk.chat/bots/' })}`;
 	if (!g.bots_allowed) txt += `\n\n${t(lang, 'tgg_bots_switched_off')}`;
 	const buttons = [];
-	for (const b of inRoom || []) buttons.push([{ text: `➖ ${t(lang, 'btn_tgg_bot_remove', { name: b.name })}`, callback_data: `tgg_brm_${b.user_id}` }]);
+	for (const b of on.slice(0, 30)) buttons.push([{ text: `✅ ${b.name}`, callback_data: `tgg_brm_${b.user_id}` }]);
+	for (const b of off.slice(0, 30)) buttons.push([{ text: `🚫 ${b.name}`, callback_data: `tgg_badd_${b.user_id}` }]);
 	for (const b of addable.slice(0, 8)) buttons.push([{ text: `➕ ${t(lang, 'btn_tgg_bot_add', { name: b.name })}`, callback_data: `tgg_badd_${b.user_id}` }]);
 	buttons.push([{ text: t(lang, 'btn_back'), callback_data: 'tgg_menu' }]);
 	return { txt, buttons };

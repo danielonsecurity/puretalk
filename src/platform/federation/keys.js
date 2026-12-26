@@ -44,12 +44,12 @@ export async function serverKey(env) {
 }
 
 async function digest(body) {
-	return b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body || '')));
+	return b64u(await crypto.subtle.digest('SHA-256', body instanceof Uint8Array ? body : new TextEncoder().encode(body || '')));
 }
 
 const canonical = (method, path, time, bodyHash) => `${method.toUpperCase()}\n${path}\n${time}\n${bodyHash}`;
 
-/** Headers that authenticate a request from this server. */
+/** Headers that authenticate a request from this server. body: text, or bytes (media). */
 export async function signRequest(env, method, url, body = '') {
 	const key = await serverKey(env);
 	const time = String(Date.now());

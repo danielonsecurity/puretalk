@@ -52,7 +52,18 @@ export function createFakeTelegram() {
 		if (!m) return new Response('not found', { status: 404 });
 		const method = m[2];
 		let body = {};
+		let uploaded = null;
 		if (init?.body && typeof init.body === 'string') body = JSON.parse(init.body);
+		else if (init?.body instanceof FormData) {
+			// A file upload: the file shows as { name, size } in its field.
+			for (const [k, v] of init.body) {
+				if (typeof v === 'string') body[k] = v;
+				else {
+					body[k] = { name: v.name, size: v.size };
+					uploaded = k;
+				}
+			}
+		}
 		const call = { method, body, token: m[1] };
 		calls.push(call);
 
@@ -70,6 +81,7 @@ export function createFakeTelegram() {
 			if (method === 'sendDice') result.dice = { emoji: body.emoji || '🎲', value: 4 };
 			// A video sent by URL becomes a Telegram file; one sent by file id stays that file.
 			if (method === 'sendVideo') result.video = { file_id: /^https?:/.test(String(body.video)) ? `vid_${result.message_id}_${chatId}` : body.video };
+			if (uploaded) result[uploaded] = { file_id: `up_${result.message_id}_${chatId}` };
 		} else if (method.startsWith('edit')) {
 			result = { message_id: body.message_id, chat: { id: Number(chatId) } };
 		}

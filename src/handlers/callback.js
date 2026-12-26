@@ -314,6 +314,17 @@ async function handleCallbackInner(cb, env, ctx) {
 			return;
 		}
 
+		// --- A2c. BOTS IN 1-ON-1S: each person's switches (platform/bots/private.js) ---
+		if (data === 'cbot_menu' || data.startsWith('cbot_t_')) {
+			const priv = await import('../platform/bots/private.js');
+			if (data.startsWith('cbot_t_')) await priv.toggleBot(env, user, data.slice('cbot_t_'.length));
+			const { txt, buttons } = await priv.botsMenu(env, user);
+			const { sendMenu, sendMenuOrEdit } = await import('../lib/telegram.js');
+			// Opened from the chat card: a message of its own, so the card stays.
+			if (data === 'cbot_menu') return sendMenu(chatId, txt, buttons, token, 'HTML');
+			return sendMenuOrEdit(chatId, txt, buttons, token, msgId, 'HTML');
+		}
+
 		// --- A3. EVENTS AND THE SCHEDULE ---
 		if (data.startsWith('ev_') || data.startsWith('tz_')) {
 			const { handleEventCallbacks } = await import('./callbacks/events.js');

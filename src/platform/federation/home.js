@@ -12,6 +12,7 @@
 // opened by a driver registered with setFederationLinkDriver (Node server).
 
 import { signRequest, serverName } from './keys.js';
+import { handOver, mediaOf } from './media.js';
 import { getUser } from '../../lib/db.js';
 import { esc } from '../../lib/utils.js';
 
@@ -323,6 +324,21 @@ export async function remoteIdFor(env, userId, localId) {
 	return row ? row.remote_msg_id : null;
 }
 
+/**
+ * Where to download the host's file from, for the kinds Telegram only takes as uploads
+ * (lib/telegram.js). Always the host's own address, whatever its message says.
+ */
+function hostFile(visit, url) {
+	try {
+		const host = new URL(visit.host_url).origin;
+		if (new URL(url).origin === host) return url;
+		const key = new URL(url).pathname.split('/').pop();
+		return /^[0-9a-f-]{36}\.[a-z0-9]{2,5}$/.test(key) ? `${host}/api/media/files/${key}` : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 function absolutize(visit, media) {
 	if (!media) return media;
 	const fix = (u) => (typeof u === 'string' && u.startsWith('/') ? `${visit.host_url}${u}` : u);
@@ -433,9 +449,9 @@ async function applyMessage(env, visit, m, web) {
 	}
 	let res;
 	const base = { chat_id: userId, reply_to_message_id: replyTo, reply_markup };
-	const method = { photo: ['sendPhoto', 'photo'], video: ['sendVideo', 'video'], animation: ['sendAnimation', 'animation'], sticker: ['sendSticker', 'sticker'] }[media?.kind];
+	const method = { photo: ['sendPhoto', 'photo'], video: ['sendVideo', 'video'], animation: ['sendAnimation', 'animation'], sticker: ['sendSticker', 'sticker'], voice: ['sendVoice', 'voice'], audio: ['sendAudio', 'audio'], document: ['sendDocument', 'document'], video_note: ['sendVideoNote', 'video_note'] }[media?.kind];
 	if (method && media.url) {
-		res = await tg(method[0], { ...base, [method[1]]: media.url, ...(media.kind === 'sticker' ? {} : { caption: m.html, parse_mode: 'HTML' }) }, token);
+		res = await tg(method[0], { ...base, [method[1]]: media.url, has_spoiler: media.spoiler || undefined, _download: hostFile(visit, media.url), _file_name: media.name, ...(['sticker', 'video_note'].includes(media.kind) ? {} : { caption: m.html, parse_mode: 'HTML' }) }, token);
 	} else if (m.dice) {
 		res = await tg('sendMessage', { ...base, text: `${m.dice.emoji} ${m.dice.value}` }, token);
 	} else {
@@ -481,15 +497,19 @@ export async function interceptMessage(env, msg) {
 	}
 
 	const frame = { type: 'send', client_id: `fed:${msg.message_id}`, text: msg.text || msg.caption || '' };
-	if (msg._webMedia) {
-		const kind = msg.photo ? 'photo' : msg.video ? 'video' : msg.animation ? 'animation' : 'sticker';
-		const url = msg.photo?.[0]?.file_id || msg.video?.file_id || msg.animation?.file_id || msg.sticker?.file_id;
-		frame.media = { kind, url };
-	} else if (msg.photo || msg.video || msg.animation || msg.sticker || msg.document || msg.voice) {
-		if (!frame.text) {
-			await say(env, userId, '🌐 Media from Telegram can’t be sent to another instance yet.');
-			return true;
+	const media = mediaOf(msg);
+	if (media) {
+		const given = await handOver(env, visit.host_url, media);
+		if (given.url) frame.media = { kind: media.kind, url: given.url, emoji: media.emoji, name: media.name };
+		else {
+			const { t } = await import('../../config/locales.js');
+			const lang = (await getUser(env, userId))?.profile?.botLang || 'en';
+			const why = { too_big: 'fed_media_too_big', unsupported: 'fed_media_old_server' }[given.error] || 'fed_media_failed';
+			await say(env, userId, t(lang, why, { server: esc(visit.host_name) }));
+			if (!frame.text) return true;
 		}
+	} else if (!frame.text && msg.dice) {
+		frame.text = `${msg.dice.emoji} ${msg.dice.value}`;
 	}
 	const replyLocal = msg.reply_to_message?.message_id ?? msg._replyToLocal;
 	if (replyLocal) {

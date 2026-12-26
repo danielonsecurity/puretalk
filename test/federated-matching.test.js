@@ -82,6 +82,7 @@ async function person(server, age = 27) {
 	const send = (f) => ws.send(JSON.stringify(f));
 	const p = {
 		id: auth.user_id,
+		session: auth.session_id,
 		events,
 		ws,
 		say: (text) => send({ type: 'send', client_id: String(Math.random()), text }),
@@ -170,6 +171,15 @@ describe('1-on-1 across servers', () => {
 			15000,
 			() => JSON.stringify(bob.events.filter((e) => e.type === 'message').slice(-3).map((e) => e.message)),
 		);
+
+		// A photo uploaded on A: B gets the file itself and serves its own copy.
+		const auth = { Authorization: `Bearer ${alice.session}`, 'Content-Type': 'application/json' };
+		const signed = await (await fetch(`${a.url}/api/media/presign?contentType=image/png&size=3`, { headers: auth })).json();
+		expect((await fetch(signed.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: new Uint8Array([5, 6, 7]) })).status).toBe(200);
+		alice.ws.send(JSON.stringify({ type: 'send', client_id: 'p1', text: 'look', media: { kind: 'photo', url: signed.mediaUrl } }));
+		const photo = await waitFor(() => bob.events.find((e) => e.type === 'message' && e.message.media?.kind === 'photo')?.message.media, 15000, () => JSON.stringify(signed));
+		expect(photo.url.startsWith(`${b.url}/api/media/files/`)).toBe(true);
+		expect((await (await fetch(photo.url)).arrayBuffer()).byteLength).toBe(3);
 
 		// Commands are never run on the other server: they stay at home.
 		alice.say('/stop please');
