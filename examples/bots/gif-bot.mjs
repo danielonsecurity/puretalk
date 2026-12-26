@@ -219,8 +219,8 @@ const NSFW_TRIGGERS = {
 	squirt: 'squirt',
 };
 
-// RedGIFs clips whose tags, niches or description contain any of these are skipped,
-// and searches containing them aren't made. This is the safety layer: keep it strict.
+
+const plainWords = (s) => ` ${String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 const REDGIFS_URL = /^https:\/\/media\.redgifs\.com\/[A-Za-z0-9-]+\.mp4$/;
 
 const ROOM_COOLDOWN_MS = 60_000; // between trigger GIFs in the room (commands ignore it)
@@ -411,12 +411,15 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 		return redToken.value;
 	}
 
-	const redCache = new Map(); // tag -> { at, urls }
+	const redCache = new Map(); // tag -> { at, urls, pages }
+	const redAnswers = new Map(); // what people typed -> { at, urls }
 	let redPausedUntil = 0;
 
-	async function redgifsSearch(tag) {
-		const params = new URLSearchParams({ tags: tag, count: '80', order: 'top28', verified: 'y' });
-		const url = `${REDGIFS_API}/v2/gifs/search?${params}`;
+	// Trending: from all years. (top7 and top28 only hold clips made in the last days.)
+	const redgifsSearch = (tag, page) => redRequest(`/v2/gifs/search?${new URLSearchParams({ tags: tag, count: '80', order: 'trending', page: String(page) })}`);
+
+	async function redRequest(path) {
+		const url = REDGIFS_API + path;
 		try {
 			return await getJson(url, { Authorization: `Bearer ${await redgifsToken()}` }, { viaEgress: true });
 		} catch (e) {
@@ -425,56 +428,87 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 		}
 	}
 
-	// RedGIFs searches by tag, and tags are mostly one word: "lap dance" finds nothing
-	// as "Lap Dance", so try it joined ("Lapdance"), then each word, longest first.
-	const RED_TRIES = 3;
-	function redTags(query) {
+	// RedGIFs searches by tag. Its own spelling first ("lap dance" is "Lapdance" there, "bdsm"
+	// is "BDSM"), mixed with related tags ("Belt Spanking" and "Spanked" for "spanking"). When
+	// that isn't much: the words as typed, joined, and one by one, longest first.
+	const RED_RELATED = 2;
+	const RED_TRIES = 5; // tags per search, at most
+	const RED_ENOUGH = 30; // clips; fewer: look at the next tag too
+	/** Forms of one word: "spanking" and "spanked", "dance" and "dancing". */
+	const alike = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && a.slice(0, Math.max(4, a.length - 3)) === b.slice(0, Math.max(4, a.length - 3)));
+	const squash = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+	async function redTags(query) {
 		const words = query.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
-		if (!words.length) return [];
-		const tags = [titleCase(words.join(' '))];
-		if (words.length > 1) {
-			tags.push(titleCase(words.join('')));
-			tags.push(...[...words].sort((x, y) => y.length - x.length).map(titleCase));
-		}
-		return [...new Set(tags)].slice(0, RED_TRIES);
+		if (!words.length) return { main: [], more: [] };
+		const known = await redRequest(`/v2/search/suggest?${new URLSearchParams({ query: words.join(' ') })}`).catch((e) => {
+			if (e.status === 429) throw e;
+			return []; // it only helps: search without it
+		});
+		const names = (Array.isArray(known) ? known : []).filter((k) => k.type === 'tag' && k.text).map((k) => k.text);
+		const spelled = (text) => names.find((n) => squash(n) === squash(text)) || titleCase(text);
+		const first = spelled(words.join(' '));
+		const related = names.filter((n) => n !== first && !n.includes('/') &&  n.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((x) => words.some((w) => w.length > 2 && alike(w, x))));
+		const main = [first, ...related.slice(0, RED_RELATED)];
+		const more = words.length < 2 ? [] : [titleCase(words.join(' ')), titleCase(words.join('')), ...[...words].filter((w) => w.length > 2).sort((x, y) => y.length - x.length).map(spelled)];
+		return { main, more: [...new Set(more)].filter((t) => !main.includes(t)).slice(0, RED_TRIES - main.length) };
 	}
 
 	async function redgifs(query, where) {
 		if (!where.nsfw) return null;
-		for (const tag of redTags(query)) {
-			const url = await redgifsTag(tag);
-			if (url) return url;
+		const key = query.toLowerCase().trim();
+		const kept = redAnswers.get(key);
+		if (kept && Date.now() - kept.at < RED_CACHE_MS) return pick(kept.urls);
+		const urls = new Set();
+		const { main, more } = await whenRedgifsAllows(() => redTags(query));
+		for (const tag of [...main, ...more]) {
+			if (!main.includes(tag) && urls.size >= RED_ENOUGH) break;
+			try {
+				for (const url of await redgifsTag(tag)) urls.add(url);
+			} catch (e) {
+				if (!urls.size) throw e; // else: what we have is fine
+				break;
+			}
 		}
-		return null;
+		if (!urls.size) return null;
+		redAnswers.set(key, { at: Date.now(), urls: [...urls] });
+		if (redAnswers.size > RED_CACHE_TAGS) redAnswers.delete(redAnswers.keys().next().value);
+		return pick([...urls]);
 	}
 
+	/** Runs a RedGIFs request unless it asked us to stay away; remembers when it does. */
+	async function whenRedgifsAllows(request) {
+		if (Date.now() < redPausedUntil) {
+			const err = new Error('RedGIFs rate limit');
+			err.status = 429;
+			err.retryAfterMs = redPausedUntil - Date.now();
+			throw err;
+		}
+		try {
+			return await request();
+		} catch (e) {
+			if (e.status === 429) {
+				redPausedUntil = Date.now() + Math.max(e.retryAfterMs || 0, RED_MIN_BACKOFF_MS);
+				console.error(`${e.message}: pausing RedGIFs for ${Math.round((redPausedUntil - Date.now()) / 1000)}s`);
+			}
+			throw e;
+		}
+	}
+
+	/** The clips of one tag we may post. */
 	async function redgifsTag(tag) {
 		let hit = redCache.get(tag);
 		if (!hit || Date.now() - hit.at > RED_CACHE_MS) {
-			if (Date.now() < redPausedUntil) {
-				const err = new Error('RedGIFs rate limit');
-				err.status = 429;
-				err.retryAfterMs = redPausedUntil - Date.now();
-				throw err;
-			}
-			let data;
-			try {
-				data = await redgifsSearch(tag);
-			} catch (e) {
-				if (e.status === 429) {
-					redPausedUntil = Date.now() + Math.max(e.retryAfterMs || 0, RED_MIN_BACKOFF_MS);
-					console.error(`${e.message}: pausing RedGIFs for ${Math.round((redPausedUntil - Date.now()) / 1000)}s`);
-				}
-				throw e;
-			}
+			// Another page each time, among the popular ones.
+			const page = 1 + Math.floor(Math.random() * Math.min(hit?.pages || 1, 5));
+			const data = await whenRedgifsAllows(() => redgifsSearch(tag, page));
 			const urls = (data.gifs || [])
 				.map((g) => g.urls?.sd || '')
 				.filter((u) => REDGIFS_URL.test(u)); // only these links get through PureTalk
-			hit = { at: Date.now(), urls };
+			hit = { at: Date.now(), urls, pages: data.pages || 1 };
 			redCache.set(tag, hit);
 			if (redCache.size > RED_CACHE_TAGS) redCache.delete(redCache.keys().next().value);
 		}
-		return hit.urls.length ? pick(hit.urls) : null;
+		return hit.urls;
 	}
 
 	async function post(where, query, caption = '', source = giphy) {
@@ -525,7 +559,7 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 				if (!args) return say(where, `Try ${PREFIX}red spanking`, messageId);
 				const res = await post(where, args, where.private ? `🔞 ${args}` : `🔞 ${sender}: ${args}`, redgifs);
 				if (res?.limited) say(where, `RedGIFs wants a break from me, try again in ${formatWait(res.retryAfterMs)} ⏳`, messageId);
-				else if (!res) say(where, `Nothing I'm allowed to post for "${args}" 🤷`, messageId);
+				else if (!res) say(where, `RedGIFs has nothing I can post for "${args}" 🤷`, messageId);
 			}
 		} finally {
 			pendingCommands.delete(userKey);
