@@ -23,6 +23,7 @@ export async function handleMe(request, env) {
 				wallet: user.wallet,
 				stats: user.stats,
 				account_status: user.account_status,
+				role: user.isAdmin ? 'admin' : user.isMod ? 'mod' : null, // staff: the app then asks /api/admin/me
 			},
 		}),
 		{

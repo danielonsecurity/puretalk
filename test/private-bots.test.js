@@ -160,6 +160,58 @@ describe('bots in 1-on-1s', () => {
 		expect(bot.heard()).toHaveLength(2);
 	});
 
+	it('an owner lets their own bot into their own 1-on-1s without an admin, and the partner can switch it off', async () => {
+		const bot = await react({ allowed: false });
+		const { tg, web } = await couple();
+		await h.db.prepare('UPDATE bots SET owner_id = ? WHERE user_id = ?').bind(web.id, bot.userId).run();
+		(await import('../src/platform/bots/index.js')).forgetBots();
+		await web.text('!gif cat');
+		expect(bot.heard()).toHaveLength(0); // off until its owner says so
+		await tg.text('/chatbots');
+		expect(tg.lastText()).not.toMatch(/React/);
+		await tg.click(`cbot_t_${bot.userId}`); // not theirs to switch on
+		await web.text('!gif cat');
+		expect(bot.heard()).toHaveLength(0);
+
+		await web.text('/chatbots');
+		expect(web.lastBot().text).toMatch(/🚫 React · your bot/);
+		await web.press('cbot_t_');
+		await tg.text('!gif cat');
+		expect(bot.heard()).toHaveLength(1);
+		const room = bot.heard()[0].meta.room_id;
+		expect(JSON.stringify(bot.events)).not.toContain('Tina');
+		await bot.send(room, { text: 'meow' });
+		expect(tgGot(tg, /React.*your partner's bot.*meow/)).toHaveLength(1);
+		expect(web.lastBot().text).toMatch(/🤖 React: meow/);
+
+		// Someone else's chat: not there.
+		const a = await h.telegramUser(5550002, { nickname: 'Ann' });
+		const b = await h.webUser({ profile: { nickname: 'Bob' } });
+		await rematch(a, b);
+		await a.text('!gif dog');
+		expect(bot.heard()).toHaveLength(1);
+
+		// The partner's choice counts, at once.
+		await tg.text('/chatbots');
+		expect(tg.lastText()).toMatch(/✅ <b>React<\/b> · your partner's bot/);
+		await tg.click(`cbot_t_${bot.userId}`);
+		await bot.send(room, { text: 'too late' });
+		await web.text('!gif cat');
+		expect(bot.heard()).toHaveLength(1);
+		expect(tgGot(tg, /too late/)).toHaveLength(0);
+		await tg.click(`cbot_t_${bot.userId}`);
+		await web.text('!gif cat');
+		expect(bot.heard()).toHaveLength(2);
+
+		// And the owner's.
+		await web.text('/chatbots');
+		await web.press('cbot_t_');
+		await bot.send(room, { text: 'too late' });
+		expect(tgGot(tg, /too late/)).toHaveLength(0);
+		await tg.text('!gif cat');
+		expect(bot.heard()).toHaveLength(2);
+	});
+
 	it('works for bots that declare nothing (every !command, no words), and admins manage it with /botprivate', async () => {
 		const bot = await react({ allowed: false, triggers: false });
 		const admin = await h.webUser();

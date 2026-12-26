@@ -3,8 +3,10 @@
 // Bots in 1-on-1 chats. A 1-on-1 stays a chat of two: the bot is never in it, isn't
 // anyone's partner and can't start talking there. Instead:
 //
-//   - An admin lets a bot into 1-on-1s (/botprivate BOT_ID on). Each person can switch
-//     each bot off for their own 1-on-1s (/chatbots); it works only while both have it on.
+//   - An admin lets a bot into everyone's 1-on-1s (/botprivate BOT_ID on), or its owner
+//     into just their own (/chatbots, off until they switch it on). Each person can switch
+//     each bot off for their own 1-on-1s; it works only while both have it on.
+//   - Of an owner's own bot, the partner sees whose it is, and how to switch it off.
 //   - The bot gets only what is meant for it: messages starting with one of its commands
 //     ("!gif cats"), and for its trigger words just the words found ("lol"), never the
 //     message around them. It declares both with a { type: 'private_triggers' } frame.
@@ -34,7 +36,7 @@ const threadId = (a, b) => `1v1_${[a, b].sort().join('_')}`; // the relay's id f
 // Which bots, and who wants them
 // ============================================================
 
-/** Admins only: lets a bot answer in 1-on-1s (on), or not (off). */
+/** Admins only: lets a bot answer in everyone's 1-on-1s (on), or not (off; its owner's own choice stays). */
 export async function setBotPrivate(env, actor, botId, on) {
 	if (!actor?.isAdmin) return { ok: false, error: 'not_owner' };
 	const bot = (await listBots(env, { fresh: true })).get(String(botId));
@@ -45,9 +47,13 @@ export async function setBotPrivate(env, actor, botId, on) {
 	return { ok: true, name: bot.name };
 }
 
-/** Bots an admin let into 1-on-1s. */
-export async function privateBots(env) {
-	return [...(await listBots(env)).values()].filter((b) => b.private_chats && b.kind !== 'tg_group');
+const owns = (userId, bot) => !!userId && bot.kind === 'external' && !!bot.owner_id && String(bot.owner_id) === String(userId);
+
+/** May this bot be in a 1-on-1 of these people: an admin let it in, or one of them owns it and did. */
+const mayJoin = (bot, userIds) => bot.kind !== 'tg_group' && (!!bot.private_chats || (!!bot.own_chats && userIds.some((id) => owns(id, bot))));
+
+async function botsFor(env, userIds) {
+	return [...(await listBots(env)).values()].filter((b) => mayJoin(b, userIds));
 }
 
 async function switchedOff(env, userIds) {
@@ -59,17 +65,34 @@ async function switchedOff(env, userIds) {
 
 /** The bots `user` can switch, each with their choice, and whether their partner has it off. */
 export async function botChoices(env, user) {
-	const bots = await privateBots(env);
-	if (!bots.length) return [];
 	const partnerId = user.state === 'in_1v1' ? user.partnerId : null;
+	// Their own bots are listed while off too: this is where they switch them on.
+	const bots = [...(await listBots(env)).values()].filter((b) => mayJoin(b, [user.id, partnerId]) || owns(user.id, b));
+	if (!bots.length) return [];
 	const off = await switchedOff(env, partnerId ? [user.id, partnerId] : [user.id]);
 	const isOff = (uid, bot) => off.some((r) => r.user_id === String(uid) && r.bot_id === String(bot.user_id));
-	return bots.map((b) => ({ id: String(b.user_id), name: b.name, on: !isOff(user.id, b), partnerOff: !!partnerId && isOff(partnerId, b) }));
+	return bots.map((b) => ({
+		id: String(b.user_id),
+		name: b.name,
+		on: mayJoin(b, [user.id, partnerId]) && !isOff(user.id, b),
+		partnerOff: !!partnerId && isOff(partnerId, b),
+		whose: b.private_chats ? null : owns(user.id, b) ? 'mine' : 'partner',
+	}));
 }
 
 /** Switches one bot on or off for this person's 1-on-1s. */
 export async function toggleBot(env, user, botId) {
-	if (!(await privateBots(env)).some((b) => String(b.user_id) === String(botId))) return false;
+	const bot = (await listBots(env, { fresh: true })).get(String(botId));
+	if (!bot) return false;
+	if (!bot.private_chats && owns(user.id, bot)) {
+		const on = !bot.own_chats;
+		await env.DB.prepare('UPDATE bots SET own_chats = ? WHERE user_id = ?').bind(on ? 1 : 0, String(botId)).run();
+		if (on) await env.DB.prepare('DELETE FROM user_bots_off WHERE user_id = ? AND bot_id = ?').bind(user.id, String(botId)).run();
+		else await env.DB.prepare('DELETE FROM bot_private_chats WHERE bot_id = ?').bind(String(botId)).run();
+		forgetBots();
+		return true;
+	}
+	if (!mayJoin(bot, [user.id, user.state === 'in_1v1' ? user.partnerId : null])) return false;
 	const gone = await env.DB.prepare('DELETE FROM user_bots_off WHERE user_id = ? AND bot_id = ?').bind(user.id, String(botId)).run();
 	if (!gone?.meta?.changes) {
 		await env.DB.prepare('INSERT OR IGNORE INTO user_bots_off (user_id, bot_id, created_at) VALUES (?, ?, ?)').bind(user.id, String(botId), Date.now()).run();
@@ -81,7 +104,11 @@ export async function toggleBot(env, user, botId) {
 export async function botsMenu(env, user) {
 	const lang = user.profile?.botLang || 'en';
 	const choices = await botChoices(env, user);
-	const lines = choices.map((c) => `${c.on ? '✅' : '🚫'} <b>${esc(c.name)}</b>${c.on && c.partnerOff ? ` · ${t(lang, 'cbot_partner_off')}` : ''}`);
+	const lines = choices.map((c) => {
+		const notes = [c.whose && t(lang, `cbot_whose_${c.whose}`), c.on && c.partnerOff && t(lang, 'cbot_partner_off')].filter(Boolean);
+		return [`${c.on ? '✅' : '🚫'} <b>${esc(c.name)}</b>`, ...notes].join(' · ');
+	});
+	if (choices.some((c) => c.whose === 'mine')) lines.push('', t(lang, 'cbot_mine_hint'));
 	const buttons = choices.map((c) => [{ text: `${c.on ? '✅' : '🚫'} ${c.name}`, callback_data: `cbot_t_${c.id}` }]);
 	if (user.state === 'in_1v1') buttons.push([{ text: t(lang, 'btn_back'), callback_data: 'back_chat' }]);
 	return { txt: `${t(lang, 'cbot_title')}\n\n${lines.length ? lines.join('\n') : t(lang, 'cbot_none')}`, buttons };
@@ -183,7 +210,7 @@ async function openChat(env, botId, a, b, now) {
  */
 export async function offerToBots(env, user, partner, text, gMsgId, now = Date.now()) {
 	if (!text) return 0;
-	const bots = await privateBots(env);
+	const bots = await botsFor(env, [user.id, partner.id]);
 	if (!bots.length || (await getBot(env, user.id)) || (await getBot(env, partner.id))) return 0;
 	const nsfw = pairIsNsfw(user, partner);
 	let off = null;
@@ -227,9 +254,9 @@ export async function offerToBots(env, user, partner, text, gMsgId, now = Date.n
 /** The two people of a chat this bot may answer in right now, or null. */
 async function livePair(env, botId, chatId, now) {
 	const bot = await getBot(env, botId);
-	if (!bot?.private_chats) return null;
+	if (!bot) return null;
 	const row = await env.DB.prepare('SELECT * FROM bot_private_chats WHERE id = ? AND bot_id = ?').bind(String(chatId), String(botId)).first();
-	if (!row || row.last_at < now - REPLY_WINDOW_MS) return null;
+	if (!row || row.last_at < now - REPLY_WINDOW_MS || !mayJoin(bot, [row.user_a, row.user_b])) return null;
 	const [a, b] = await Promise.all([getUser(env, row.user_a), getUser(env, row.user_b)]);
 	const together = a?.state === 'in_1v1' && b?.state === 'in_1v1' && a.partnerId === b.id && b.partnerId === a.id;
 	if (!together) return null; // that chat is over
@@ -265,17 +292,20 @@ export async function sendFromBot(env, botId, chatId, msg, now = Date.now()) {
 	const answered = msg.reply_to ? await getMsgMap(env, String(chatId), botId, Number(msg.reply_to)) : null;
 	const { sendContent } = await import('../../handlers/relay/transport.js');
 	const content = msg.media ? { kind: msg.media.kind, ref: msg.media.url, emoji: msg.media.emoji } : { kind: 'text' };
-	const header = `🤖 <b>${esc(bot.name)}</b>: `;
 
 	await Promise.allSettled(
 		[a, b].map(async (person) => {
+			const lang = person.profile?.botLang || 'en';
+			// A member's own bot, not one the admin chose: their partner is told so, and how to switch it off.
+			const theirs = !bot.private_chats && !owns(person.id, bot);
+			const header = `🤖 <b>${esc(bot.name)}</b>${theirs ? ` <i>(${t(lang, 'cbot_header_partner')})</i>` : ''}: `;
 			const local = answered ? await getMsgLink(env, thread, answered, person.id) : null;
 			const res = await sendContent(env, person.id, { caption: msg.text }, content, {
 				header,
 				textHtml: esc(msg.text || ''),
 				replyId: local ? Number(local) : undefined,
 				spoiler: nsfw || undefined,
-				lang: person.profile?.botLang || 'en',
+				lang,
 				meta: { kind: 'relay', scope: '1v1', sender: { name: `🤖 ${bot.name}` }, text: msg.text || undefined },
 			});
 			const id = res?.result?.message_id;

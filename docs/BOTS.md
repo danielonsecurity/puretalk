@@ -127,8 +127,15 @@ people and leaves the bots' switches alone.
 
 ## Bots in 1-on-1 chats
 
-An admin can let a bot answer in people's 1-on-1s: `/botprivate BOT_ID on` (`off` ends
-it; `/bots` marks such bots with 🔒). The chat stays a chat of two
+Two ways in, both off by default:
+
+- **Your own bots, your own 1-on-1s**: switch them on in `/chatbots`. No admin needed.
+  They answer only in chats you are in. Your partner sees the bot's name and that it's
+  yours next to each answer, and can switch it off.
+- **Everyone's 1-on-1s**: an admin sends `/botprivate BOT_ID on` (`off` ends it; `/bots`
+  marks such bots with 🔒).
+
+The chat stays a chat of two
 (`src/platform/bots/private.js`): the bot isn't in it, and never learns who is.
 
 - **People decide too.** Everyone can switch each bot off for their own 1-on-1s, with

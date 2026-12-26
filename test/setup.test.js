@@ -40,6 +40,9 @@ describe('a brand-new instance', () => {
 
 		const me = await call('/api/admin/me', { session: first.data.session_id });
 		expect(me.data).toMatchObject({ role: 'admin', setup_done: false });
+		// The app asks /admin/me only for staff, so it has to know.
+		expect((await call('/api/auth/me', { session: first.data.session_id })).data.user.role).toBe('admin');
+		expect((await call('/api/auth/me', { session: second.data.session_id })).data.user.role).toBe(null);
 		expect((await call('/api/admin/setup', { session: second.data.session_id })).status).toBe(403);
 	});
 

@@ -386,7 +386,7 @@ export async function handleCommands(msg, user, env, ctx) {
 			return sendMessageHTML(
 				chatId,
 				`🤖 <b>${esc(arg)}</b> is ready.\nID: <code>${r.userId}</code>\nToken: <tg-spoiler><code>${r.token}</code></tg-spoiler>\n\n` +
-					`Your program connects to <code>/api/ws?token=…</code> and talks like the web app (docs/BOTS.md). Keep the token secret; <code>/bottoken ${r.userId}</code> replaces it.\n\n` +
+					`Your program connects to <code>/api/ws?token=…</code> and talks like the web app (docs/BOTS.md). Keep the token secret; <code>/bottoken ${r.userId}</code> replaces it.\n\n🔒 To use it in your own 1-on-1s, start it and switch it on in /chatbots.\n\n` +
 					(await (await import('../platform/telegram-groups/index.js')).roomIdsFor(env, user, lang)),
 				token,
 			);
@@ -410,7 +410,7 @@ export async function handleCommands(msg, user, env, ctx) {
 				return `• <b>${esc(b.name)}</b> <code>${b.user_id}</code>${b.kind !== 'external' ? ` (${b.kind})` : ''}${b.everywhere ? ' 🌐' : ''}${b.private_chats ? ' 🔒' : ''} · ${await balanceOf(env, b.user_id)} 🪙${status ? ` · ${status}` : ''}`;
 			}),
 		);
-		if (cmd === '/mybots' && lines.length) lines.push('', '🪙 Fund a bot with <code>/botfund BOT_ID AMOUNT</code>, take coins back with <code>/botwithdraw BOT_ID AMOUNT</code>. Bots can charge and pay people, never make coins.');
+		if (cmd === '/mybots' && lines.length) lines.push('', '🪙 Fund a bot with <code>/botfund BOT_ID AMOUNT</code>, take coins back with <code>/botwithdraw BOT_ID AMOUNT</code>. Bots can charge and pay people, never make coins.', '🔒 Let your bots answer in your own 1-on-1s: /chatbots');
 		const where = cmd === '/mybots' ? `\n\n${await (await import('../platform/telegram-groups/index.js')).roomIdsFor(env, user, lang)}` : '';
 		return sendMessageHTML(chatId, (lines.length ? `🤖 <b>${cmd === '/bots' && user.isAdmin ? 'All bots' : 'Your bots'}</b>\n${lines.join('\n')}` : 'No bots yet. Create one with <code>/newbot Name</code>.') + where, token);
 	}

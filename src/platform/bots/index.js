@@ -31,7 +31,7 @@ export async function listBots(env, { fresh = false } = {}) {
 	const bots = new Map();
 	const owners = new Set();
 	try {
-		const { results } = await env.DB.prepare('SELECT user_id, kind, name, owner_id, last_seen, everywhere, private_chats, private_triggers FROM bots').all();
+		const { results } = await env.DB.prepare('SELECT user_id, kind, name, owner_id, last_seen, everywhere, private_chats, own_chats, private_triggers FROM bots').all();
 		for (const r of results || []) {
 			bots.set(String(r.user_id), r);
 			if (r.owner_id) owners.add(String(r.owner_id));
