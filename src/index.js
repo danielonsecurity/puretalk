@@ -209,6 +209,9 @@ export default {
 			return withCors(await handleAdminApi(request, env), origin);
 		}
 
+		// The container that runs the store's bots (platform/bots/store.js). No CORS: never a browser.
+		if (url.pathname === '/api/bot-runner/sync' && request.method === 'POST') return (await import('./platform/bots/store.js')).handleRunnerSync(request, env);
+
 		if (url.pathname === '/api/bots' || url.pathname.startsWith('/api/bots/')) {
 			return withCors(await handleBotsApi(request, env), origin);
 		}

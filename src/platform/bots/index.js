@@ -152,18 +152,22 @@ export async function botsOf(env, ownerId) {
 	return results || [];
 }
 
+export const cleanBotName = (raw) =>
+	String(raw || '')
+		.replace(/[<>\n\r]/g, '')
+		.trim()
+		.slice(0, 32);
+export const botNameProblem = (name) => (name.length < 2 ? 'name_required' : RESERVED_NAMES.test(name) ? 'name_reserved' : null);
+
 /**
  * Any verified user can create a few bots. A bot gets its owner's NSFW setting
  * and goes only where its owner could.
  * @returns {{ ok: true, userId, token } | { ok: false, error }}
  */
 export async function createUserBot(env, owner, rawName) {
-	const name = String(rawName || '')
-		.replace(/[<>\n\r]/g, '')
-		.trim()
-		.slice(0, 32);
-	if (name.length < 2) return { ok: false, error: 'name_required' };
-	if (RESERVED_NAMES.test(name)) return { ok: false, error: 'name_reserved' };
+	const name = cleanBotName(rawName);
+	const bad = botNameProblem(name);
+	if (bad) return { ok: false, error: bad };
 	if (!owner?.id || (owner.account_status || 'registered') !== 'registered') return { ok: false, error: 'verify_first' };
 	if (await getBot(env, owner.id)) return { ok: false, error: 'bots_cannot_own_bots' };
 	const limit = owner.isAdmin ? 50 : Number(env.BOTS_PER_USER) || MAX_BOTS_PER_USER;
@@ -192,6 +196,7 @@ export async function deleteBot(env, actor, botId) {
 	await dispatchCallback(env, String(botId), 'force_stop').catch(() => {});
 	await revokeBotTokens(env, botId);
 	await env.DB.prepare('DELETE FROM bots WHERE user_id = ?').bind(String(botId)).run();
+	await env.DB.prepare('DELETE FROM store_bots WHERE bot_id = ?').bind(String(botId)).run(); // its program stops (store.js)
 	await env.DB.prepare('DELETE FROM room_members WHERE user_id = ?').bind(String(botId)).run(); // all its rooms
 	await env.DB.prepare('DELETE FROM bot_private_chats WHERE bot_id = ?').bind(String(botId)).run();
 	await env.DB.prepare('DELETE FROM user_bots_off WHERE bot_id = ?').bind(String(botId)).run();

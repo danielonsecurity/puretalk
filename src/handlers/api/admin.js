@@ -59,6 +59,7 @@ export async function handleAdminApi(request, env) {
 			if (!id && method === 'GET') return json(await svc.botList(env, actor));
 			if (id && method === 'DELETE') return json(await svc.deleteBotAsStaff(env, actor, id));
 		}
+		if (section === 'bot-store') return json(await svc.botStore(env, actor, method, id, body));
 		if (section === 'peers') {
 			if (!id && method === 'GET') return json(await svc.peerList(env, actor));
 			if (!id && method === 'POST') return json(await svc.addPeer(env, actor, body.url));

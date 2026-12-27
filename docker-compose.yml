@@ -4,6 +4,8 @@
 #   docker compose up -d            the server, on 127.0.0.1:8787
 #   docker compose --profile https up -d
 #                                   ...plus Caddy: HTTPS for DOMAIN on ports 80/443
+#   docker compose --profile bots up -d
+#                                   ...plus bots from the store, picked in the admin panel
 #
 # Update: docker compose pull && docker compose up -d
 # Build from source instead: see docker-compose.build.yml.
@@ -18,11 +20,30 @@ services:
       MEDIA_DIR: /app/data/media
       # Requests only arrive through the proxy (the port is on 127.0.0.1), so its client IPs are trusted.
       TRUST_PROXY: ${TRUST_PROXY:-1}
+      # The secret shared with the bots container (below) is made here.
+      BOT_RUNNER_DIR: /app/data/runner
     ports:
       # Only on this machine: Caddy (below) or your own proxy adds HTTPS in front.
       - "127.0.0.1:8787:8787"
     volumes:
       - ./data:/app/data
+
+  # Bots from the store, switched on and off in the admin panel (Bots).
+  # Only with --profile bots. About 40 MB each.
+  bots:
+    image: ghcr.io/danielonsecurity/puretalk-bots:latest
+    profiles: [bots]
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    depends_on: [puretalk]
+    environment:
+      PURETALK_URL: http://puretalk:8787
+      PURETALK_RUNNER_TOKEN_FILE: /runner/token
+      PURETALK_RUNNER_MAX: ${BOTS_MAX:-6}
+    volumes:
+      - ./data/runner:/runner:ro
+      - bots_state:/config
 
   # HTTPS with automatic Let's Encrypt certificates for DOMAIN (in .env).
   # Only with --profile https; skip it if you already run nginx, Caddy or Traefik.
@@ -41,5 +62,6 @@ services:
       - caddy_config:/config
 
 volumes:
+  bots_state:
   caddy_data:
   caddy_config:

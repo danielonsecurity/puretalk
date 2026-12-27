@@ -207,6 +207,26 @@ People are in one room at a time; bots can be in many (`src/platform/bots/rooms.
 - A `send` frame names the room: `{ type: 'send', text, room: '<room id>' }` (a
   room it's in). 18+ media (RedGIFs) is checked against that room.
 
+## Bots from the store, in the admin panel
+
+An admin adds [store](https://puretalk.chat/bot-store/) bots under *Bots*: which one, its rooms,
+its name and settings (such as an API key), on or off. No token or file to handle.
+
+The programs run in the `puretalk-bots` container, which has all store bots in it:
+
+- **Docker**: `docker compose --profile bots up -d`. The secret it shares with the server is made
+  by itself (`BOT_RUNNER_DIR`).
+- **Anywhere else, or with Cloudflare**: give the server a secret of 32 or more characters
+  (`BOT_RUNNER_TOKEN`, on Cloudflare `npx wrangler secret put BOT_RUNNER_TOKEN`) and start the
+  container with `PURETALK_URL` and the same secret in `PURETALK_RUNNER_TOKEN`.
+
+`PURETALK_RUNNER_MAX` (6) is how many bots it runs at most. It asks the server every 10 seconds
+(`POST /api/bot-runner/sync`), so changes take that long. The server can only pick bots the
+container brought along and fill in the settings their store entry lists; it can't make it run
+anything else (`src/platform/bots/store.js`, `StoreFleet` in puretalk-bots).
+
+Settings are kept in the server's database, and the panel never shows keys again.
+
 ## Built-in bots
 
 Platform-maintained bots can also run inside the server

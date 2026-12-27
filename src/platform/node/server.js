@@ -12,8 +12,9 @@
 // Start with:  npm run start:node    (reads .env if present)
 
 import http from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
-import { existsSync, readFileSync, mkdirSync, accessSync, statSync, constants } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, writeFileSync, accessSync, statSync, constants } from 'node:fs';
 import { join, resolve, extname, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -467,11 +468,21 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 	};
 }
 
+/** BOT_RUNNER_DIR: a folder the bots container reads too; the secret they share is made there (bots/store.js). */
+export function shareRunnerToken(env) {
+	if (env.BOT_RUNNER_TOKEN || !env.BOT_RUNNER_DIR) return;
+	const file = join(env.BOT_RUNNER_DIR, 'token');
+	mkdirSync(env.BOT_RUNNER_DIR, { recursive: true });
+	if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600 });
+	env.BOT_RUNNER_TOKEN = readFileSync(file, 'utf8').trim();
+}
+
 // Run directly: node --experimental-sqlite src/platform/node/server.js
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	loadDotEnv(join(process.cwd(), '.env'));
 	if (process.env.OUTGOING_PUBLIC_ONLY === '1') (await import('./public-only.js')).onlyPublicConnections();
 	const env = buildEnv();
+	shareRunnerToken(env);
 	const app = await startServer({ env });
 	const stop = async () => {
 		console.log('[PURETALK] shutting down');

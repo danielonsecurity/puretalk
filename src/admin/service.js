@@ -476,6 +476,24 @@ export async function botList(env, actor) {
 	};
 }
 
+/** Bots from the store: see, add, change, remove (platform/bots/store.js). */
+export async function botStore(env, actor, method, id, body) {
+	need(actor, 'admin');
+	const store = await import('../platform/bots/store.js');
+	try {
+		let done;
+		if (method === 'POST' && !id) done = await store.addStoreBot(env, actor.id, body);
+		else if (method === 'POST') done = await store.changeStoreBot(env, id, body || {});
+		else if (method === 'DELETE' && id) done = await store.removeStoreBot(env, actor, id);
+		else if (method !== 'GET' || id) throw new AdminError(404, 'not_found');
+		if (done) await audit(env, actor, `store_bot_${method === 'DELETE' ? 'remove' : id ? 'change' : 'add'}`, null, { bot: id || done.id, use: body?.use, enabled: body?.enabled });
+	} catch (e) {
+		if (e instanceof store.StoreError) throw new AdminError(400, e.message);
+		throw e;
+	}
+	return store.storeView(env);
+}
+
 export async function deleteBotAsStaff(env, actor, botId) {
 	need(actor, 'admin');
 	const { deleteBot } = await import('../platform/bots/index.js');
