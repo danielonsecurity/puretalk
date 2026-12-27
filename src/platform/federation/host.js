@@ -13,6 +13,8 @@
 //   POST /api/federation/v1/media/<ext>   signed: a file one of its users sends here (media.js)
 //   POST /api/federation/v1/match/offer|confirm, /chat/send|end   1-on-1 across servers (match.js)
 //   POST /api/federation/v1/friend, /friends/status   friends across servers (friends.js)
+//   POST /api/federation/v1/match/test   a test chat, no person involved (testchat.js)
+//   GET  /api/federation/v1/relay    WebSocket: an address for a server without one (relay.js)
 //   GET  /api/federation/v1/blocklist   signed: servers blocked here, if shared (network.js)
 
 import { MAX_SKEW_MS, serverKey, verifyRequest } from './keys.js';
@@ -123,6 +125,7 @@ export async function handleFederationRequest(request, env) {
 		const key = await serverKey(env);
 		const { ownUrl, federationMode } = await import('./peers.js');
 		const { selfDescription } = await import('./network.js');
+		const { relayDomain, relayEnabled } = await import('./relay.js');
 		return json({
 			name: key.name,
 			key: key.publicKey,
@@ -133,6 +136,7 @@ export async function handleFederationRequest(request, env) {
 			protocol: PROTOCOL,
 			min_protocol: MIN_PROTOCOL,
 			capabilities: CAPABILITIES,
+			relay: relayEnabled(env) ? relayDomain(env) : undefined, // gives addresses to servers that have none
 			...(await selfDescription(env)), // what people choosing a server see
 		});
 	}
@@ -193,6 +197,11 @@ export async function handleFederationRequest(request, env) {
 		const data = parse(body);
 
 		const MATCH = Object.assign(Object.create(null), { '/api/federation/v1/match/offer': 'handleOffer', '/api/federation/v1/match/confirm': 'handleConfirm', '/api/federation/v1/chat/send': 'handleChatSend', '/api/federation/v1/chat/end': 'handleChatEnd', '/api/federation/v1/report': 'handleReport' });
+		if (url.pathname === '/api/federation/v1/match/test') {
+			const { status, data: out } = await (await import('./testchat.js')).handleTest(env, peer, data);
+			return json(out, status);
+		}
+
 		if (MATCH[url.pathname]) {
 			const m = await import('./match.js');
 			const { status, data: out } = await m[MATCH[url.pathname]](env, peer, data);
@@ -206,6 +215,7 @@ export async function handleFederationRequest(request, env) {
 		}
 
 		if (url.pathname === '/api/federation/v1/visit') {
+			if (data.user?.bot === true) return json({ error: 'bots_not_accepted' }, 403);
 			const guest = await upsertGuest(env, peer, data.user || {});
 			await (await import('./network.js')).countNetwork(env, 'visit_in');
 			return json({ host: (await serverKey(env)).name, ...guest });

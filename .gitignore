@@ -24,3 +24,5 @@ data/
 .idea/
 .DS_Store
 *.log
+# A server's private key (examples/federation)
+*.key

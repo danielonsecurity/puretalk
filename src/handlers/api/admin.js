@@ -70,6 +70,7 @@ export async function handleAdminApi(request, env) {
 		if (section === 'federation' && method === 'POST') {
 			if (id === 'options') return json(await svc.setFederationOptions(env, actor, body));
 			if (id === 'mode') return json(await svc.setFederationMode(env, actor, body.mode));
+			if (id === 'check') return json(await svc.checkFederation(env, actor, body.url));
 			if (id === 'sync') return json(await svc.syncFederation(env, actor));
 		}
 		if (section === 'audit' && method === 'GET') return json(await svc.auditLog(env, actor, q));

@@ -17,6 +17,8 @@ WEBAPP_URL = "https://<chat.example.com>"
 MEDIA_PUBLIC_URL = "https://<media.example.com>"
 # Shown to people on other servers choosing where to visit (optional).
 # INSTANCE_DESCRIPTION = "A friendly place for ..."
+# Relay (optional, docs/DEPLOY.md): gives servers without an address one under this domain.
+# RELAY_DOMAIN = "<example.com>"
 
 # wrangler kv namespace create KV
 [[kv_namespaces]]
@@ -50,6 +52,11 @@ database_id = "<d1 database id>"
 pattern = "<chat.example.com>/api/*"
 zone_name = "<example.com>"
 
+# Relay (optional): needs a proxied wildcard DNS record "*" too.
+# [[routes]]
+# pattern = "*.<example.com>/api/federation/*"
+# zone_name = "<example.com>"
+
 # One hub per web user; holds that user's WebSockets and, while they visit
 # another server, the link to it (see src/objects/UserHub.js). The class keeps
 # the name LoungeRoom for existing deployments.
@@ -57,9 +64,19 @@ zone_name = "<example.com>"
 name = "USER_HUB"
 class_name = "LoungeRoom"
 
+# Relay (optional): one object per connected server (src/objects/FederationRelay.js).
+# [[durable_objects.bindings]]
+# name = "FED_RELAY"
+# class_name = "FederationRelay"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["LoungeRoom"]
+
+# Relay (optional). Keep it once deployed.
+# [[migrations]]
+# tag = "v2"
+# new_sqlite_classes = ["FederationRelay"]
 
 # Cloudflare Email Routing for verification emails (optional; or use RESEND_API_KEY).
 [[send_email]]

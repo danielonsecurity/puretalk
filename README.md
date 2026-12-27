@@ -57,12 +57,23 @@ setting: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md).
   own Telegram bot. Coin sales in Telegram Stars go to your bot.
 - **It isn't empty on day one**: when nobody on your server fits, people are matched
   across the network. You choose when, or not at all.
-- **Your Telegram group can be a room** on it.
+- **Your Telegram group can be a room** on it: [from group to server](docs/TELEGRAM_GROUP.md).
 - **People find it**: open servers are listed on every server's `/servers` page.
 - **You decide who you're connected to**: block servers, or follow the blocklist of
   an admin you trust.
 - **No lock-in**: the [protocol](docs/PROTOCOL.md) is open, with
   [small example servers](examples/federation) in JavaScript and Python.
+
+### Try the network first
+
+No server, domain or account needed. This puts a tiny server on the network from your
+own computer, with one user, you ([how it works](examples/federation)):
+
+```sh
+pipx run --spec "git+https://github.com/danielonsecurity/puretalk.git#subdirectory=examples/federation" puretalk-chat --test
+```
+
+`--test` talks to a test partner, a program. Leave it out to meet people.
 
 ## Repositories
 

@@ -1,21 +1,27 @@
 """A complete server for the PureTalk network in one file, in Python.
 
 Written from docs/PROTOCOL.md alone: it shares no code with PureTalk, or with
-the JavaScript example next to it. It has one user, "Pyecho", who waits for a
-1-on-1 and says back what they're told, in capitals. To make it yours, subclass
-TinyServer and write your own on_message(); chat.py next to it does that.
+the JavaScript example next to it. It has one user, "Pyecho", a program that says
+back what it's told, in capitals. To make it yours, subclass TinyServer and write
+your own on_message(); chat.py next to it does that.
 
-    pip install cryptography
-    python tiny_server.py https://my.example.com 8080 https://puretalk.chat
-                          (our public address)   (port) (a server to join)
+    pip install cryptography websockets
+    python tiny_server.py
 
-It listens on 127.0.0.1: put a reverse proxy with https (Caddy, nginx) in front.
-State is in memory and the key is new on every start; a real server keeps its key.
+That is all: puretalk.chat gives it an address (PROTOCOL.md, "Relays"). With an
+address of your own, put a reverse proxy with https in front, and:
+
+    python tiny_server.py --url https://my.example.com --port 8080
+
+Programs don't meet people: Pyecho only takes part in test chats. Its key, and so
+its address, is kept in tiny-server.key; everything else is in memory.
 """
 
+import argparse
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
 import sys
@@ -50,6 +56,23 @@ def host_of(url: str) -> str:
     return urlsplit(url).netloc.lower()
 
 
+def key_label(key: str) -> str:
+    """The name a relay gives the owner of this key (PROTOCOL.md, "Relays")."""
+    return "pt-" + base64.b32encode(hashlib.sha256(unb64(key)).digest()[:10]).decode().lower()
+
+
+def load_key(path):
+    """The key in this file, made on the first run. Whoever has it is this server."""
+    try:
+        with open(path, "rb") as f:
+            return Ed25519PrivateKey.from_private_bytes(unb64(f.read().decode().strip()))
+    except FileNotFoundError:
+        key = Ed25519PrivateKey.generate()
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+            f.write(b64(key.private_bytes_raw()).encode())
+        return key
+
+
 def signed_text(sender, receiver, method, path, time_ms, nonce, body: bytes) -> bytes:
     """What both sides sign (PROTOCOL.md, "Signing")."""
     body_hash = b64(hashlib.sha256(body).digest())
@@ -69,20 +92,23 @@ class NoRedirects(urllib.request.HTTPRedirectHandler):
 
 http_client = urllib.request.build_opener(NoRedirects)
 # Say who we are: Cloudflare, among others, refuses Python's default ("Python-urllib").
-http_client.addheaders = [("User-Agent", "tiny-server-python")]
+USER_AGENT = "tiny-server-python"
+http_client.addheaders = [("User-Agent", USER_AGENT)]
 
 
 class TinyServer:
-    def __init__(self, url, **user):
-        self.url = url
-        self.name = host_of(url)
-        self.private_key = Ed25519PrivateKey.generate()
+    def __init__(self, url=None, key=None, **user):
+        self.url = url  # None: use_relay() gets one
+        self.name = host_of(url) if url else None
+        self.private_key = key or Ed25519PrivateKey.generate()
         self.key = b64(self.private_key.public_key().public_bytes_raw())
         self.user = {
             "id": "pyecho", "nickname": "Pyecho", "bio": "I'm a program.", "country": "",
-            "age": "30", "gender": "a", "nsfwEnabled": False, "botLang": "en", "verified": True, "filters": None,
+            "bot": True, "gender": "a", "nsfwEnabled": False, "botLang": "en", "verified": True, "filters": None,
             **user,
         }
+        if not self.user.get("bot"):  # a person: they have an age, and may be matched with people
+            self.user.pop("bot", None)
         self.peers = {}  # name -> {"url", "key"}
         self.seen = {}  # nonces and message refs -> when to forget them
         self.held = None  # reserved for someone, not confirmed yet
@@ -97,26 +123,86 @@ class TinyServer:
             info = json.loads(res.read(MAX_BODY))
         if info.get("network") != "puretalk" or str(info.get("name")).lower() != host_of(url):
             raise Refused(400, "name_mismatch")
+        self.check_name(host_of(url), info["key"])
         return {"url": url, "key": info["key"]}
 
-    def call(self, url, path, payload):
-        body = json.dumps(payload).encode()
+    @staticmethod
+    def check_name(name, key):
+        """A name made from a key belongs to that key, whatever a relay says."""
+        label = name.split(".")[0]
+        if re.fullmatch(r"pt-[a-z2-7]{16}", label) and label != key_label(key):
+            raise Refused(403, "key_mismatch")
+
+    def signed_headers(self, url, method, path, body=b""):
         receiver, time_ms, nonce = host_of(url), str(now_ms()), secrets.token_urlsafe(18)
-        signature = self.private_key.sign(signed_text(self.name, receiver, "POST", API + path, time_ms, nonce, body))
-        request = urllib.request.Request(url + API + path, data=body, method="POST", headers={
-            "Content-Type": "application/json",
+        signature = self.private_key.sign(signed_text(self.name, receiver, method, API + path, time_ms, nonce, body))
+        return {
             "X-PT-Server": self.name,
             "X-PT-Key": self.key,
             "X-PT-To": receiver,
             "X-PT-Time": time_ms,
             "X-PT-Nonce": nonce,
             "X-PT-Signature-2": b64(signature),
-        })
+        }
+
+    def call(self, url, path, payload):
+        body = json.dumps(payload).encode()
+        headers = {"Content-Type": "application/json", **self.signed_headers(url, "POST", path, body)}
+        request = urllib.request.Request(url + API + path, data=body, method="POST", headers=headers)
         try:
             with http_client.open(request, timeout=8) as res:
                 return res.status, json.loads(res.read(MAX_BODY))
         except urllib.error.HTTPError as e:
             return e.code, {}
+
+    def use_relay(self, url):
+        """Gets an address from the relay at `url` and answers requests that come through it."""
+        with http_client.open(f"{url}{API}/server", timeout=8) as res:
+            domain = json.loads(res.read(MAX_BODY)).get("relay")
+        if not domain:
+            raise SystemExit(f"{url} doesn't give out addresses. Use --url with one of your own.")
+        self.name = f"{key_label(self.key)}.{domain}"
+        self.url = f"{urlsplit(url).scheme}://{self.name}"
+        connected = threading.Event()
+        threading.Thread(target=self.relay_forever, args=(url, connected), daemon=True).start()
+        if not connected.wait(20):
+            raise SystemExit(f"Couldn't connect to {url}.")
+
+    def relay_forever(self, url, connected):
+        from websockets.exceptions import InvalidStatus, WebSocketException
+        from websockets.sync.client import connect
+
+        wait = 1
+        while True:
+            try:
+                address = re.sub("^http", "ws", url) + API + "/relay"
+                with connect(address, additional_headers=self.signed_headers(url, "GET", "/relay"), user_agent_header=USER_AGENT, max_size=128 * 1024) as ws:
+                    connected.set()
+                    wait = 1
+                    for raw in ws:
+                        threading.Thread(target=self.relayed, args=(ws, raw), daemon=True).start()
+                    if ws.close_code == 4001:
+                        print("This server was started somewhere else with the same key. Stopping here.", flush=True)
+                        os._exit(1)
+            except InvalidStatus as e:
+                print(f"{url} refused the connection: {e.response.status_code} {e.response.body.decode()[:200]}", flush=True)
+            except (OSError, WebSocketException):
+                pass
+            time.sleep(wait)
+            wait = min(wait * 2, 60)
+
+    def relayed(self, ws, raw):
+        from websockets.exceptions import WebSocketException
+
+        frame = json.loads(raw)
+        if frame.get("type") != "request":
+            return
+        headers = {k.lower(): v for k, v in frame["headers"].items()}
+        status, data = self.answer(headers, frame["method"], frame["path"], frame["body"].encode())
+        try:
+            ws.send(json.dumps({"type": "response", "id": frame["id"], "status": status, "body": json.dumps(data)}))
+        except WebSocketException:
+            pass  # they'll ask again
 
     def join(self, url):
         self.peers[host_of(url)] = self.server_info(url)
@@ -135,20 +221,22 @@ class TinyServer:
 
     # --- talking to people ---
 
-    def look_for_someone(self):
-        """Asks every server we know for someone who's waiting. True when a chat started."""
+    def look_for_someone(self, test=False):
+        """Asks every server we know for someone who's waiting. True when a chat started.
+        test: for their test partner instead, a program. No person is involved."""
+        test = test or bool(self.user.get("bot"))
         lean = {k: v for k, v in self.user.items() if k not in ("nickname", "bio", "country")}
         for peer, server in list(self.peers.items()):
             ticket = secrets.token_urlsafe(18)
             try:
-                status, answer = self.call(server["url"], "/match/offer", {"ticket": ticket, "user": lean})
+                status, answer = self.call(server["url"], "/match/test" if test else "/match/offer", {"ticket": ticket, "user": lean})
                 them = answer.get("candidate") if status == 200 else None
                 if not them:
                     continue
                 # Both servers check this, whatever the other one decided.
-                adult = re.fullmatch(r"1[89]|[2-9][0-9]", str(them.get("age")))
+                wanted = them.get("bot") is True if test else re.fullmatch(r"1[89]|[2-9][0-9]", str(them.get("age"))) and not them.get("bot")
                 with self.lock:
-                    accept = bool(adult) and not self.chat
+                    accept = bool(wanted) and not self.chat
                     if accept:
                         self.chat = {"id": ticket, "peer": peer, "them": str(them["id"])}
                 status, answer = self.call(server["url"], "/match/confirm", {"ticket": ticket, "accept": accept, "user": self.user if accept else None})
@@ -203,7 +291,7 @@ class TinyServer:
 
     def authenticate(self, headers, method, path, body):
         def header(name):
-            return headers.get(name) or ""
+            return headers.get(name.lower()) or ""
 
         sender, receiver = header("X-PT-Server").lower(), header("X-PT-To").lower()
         time_ms, nonce, key = header("X-PT-Time"), header("X-PT-Nonce"), header("X-PT-Key")
@@ -218,15 +306,25 @@ class TinyServer:
             Ed25519PublicKey.from_public_bytes(unb64(key)).verify(unb64(header("X-PT-Signature-2")), text)
         except (InvalidSignature, ValueError):
             raise Refused(401, "bad_signature") from None
+        self.check_name(sender, key)
         return sender, key, nonce
+
+    def answer(self, headers, method, path, body):
+        """Any request, however it got here. headers: a dict with lower-case names."""
+        try:
+            return 200, self.handle(headers, method, path, body)
+        except Refused as e:
+            return e.status, {"error": e.error}
+        except (ValueError, KeyError, TypeError, AttributeError, OSError):
+            return 400, {"error": "bad_request"}
 
     def handle(self, headers, method, path, body):
         if (method, path) == ("GET", f"{API}/server"):
             return {
                 "network": "puretalk", "software": "tiny-server-python", "name": self.name, "url": self.url,
                 "key": self.key, "protocol": 2, "min_protocol": 2, "mode": "open",
-                "capabilities": [],
-                "online": 1, "rooms": 0, "nsfw": False,
+                "capabilities": ["test"] if self.user.get("bot") else [],
+                "listed": False, "online": 1, "rooms": 0, "nsfw": False,
             }
         sender, key, nonce = self.authenticate(headers, method, path, body)
         data = json.loads(body or b"{}")
@@ -253,6 +351,7 @@ class TinyServer:
         routes = {
             ("GET", "/peers"): lambda peer, _: {"peers": [{"name": n, **p} for n, p in self.peers.items()]},
             ("POST", "/match/offer"): self.offer,
+            ("POST", "/match/test"): self.test,
             ("POST", "/match/confirm"): self.confirm,
             ("POST", "/chat/send"): self.message,
             ("POST", "/chat/end"): self.end,
@@ -265,9 +364,18 @@ class TinyServer:
 
     def offer(self, peer, data):
         them = data.get("user") or {}
-        busy = self.chat or (self.held and self.held["until"] > now_ms())
-        # Only adults: the one user here is one.
-        if busy or not re.fullmatch(r"1[89]|[2-9][0-9]", str(them.get("age"))):
+        # Only people, and adults: the one user here is one. A program takes tests only.
+        if self.user.get("bot") or them.get("bot") or not re.fullmatch(r"1[89]|[2-9][0-9]", str(them.get("age"))):
+            return {"candidate": None}
+        return self.hold(peer, data, them)
+
+    def test(self, peer, data):
+        if not self.user.get("bot"):
+            raise Refused(404, "not_found")
+        return self.hold(peer, data, data.get("user") or {})
+
+    def hold(self, peer, data, them):
+        if self.chat or (self.held and self.held["until"] > now_ms()):
             return {"candidate": None}
         self.held = {"ticket": data.get("ticket"), "peer": peer, "them": str(them.get("id")), "until": now_ms() + 30_000}
         # Who they are only comes with the confirmation.
@@ -310,15 +418,13 @@ def serve(tiny, port, host="127.0.0.1"):
         timeout = 15
 
         def answer(self):
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-                if not 0 <= length <= MAX_BODY:
-                    raise Refused(413, "too_large")
-                status, data = 200, tiny.handle(self.headers, self.command, self.path, self.rfile.read(length))
-            except Refused as e:
-                status, data = e.status, {"error": e.error}
-            except (ValueError, KeyError, TypeError, AttributeError, OSError):
-                status, data = 400, {"error": "bad_request"}
+            length = self.headers.get("Content-Length") or "0"
+            if not length.isdigit() or int(length) > MAX_BODY:
+                self.close_connection = True
+                status, data = 413, {"error": "too_large"}
+            else:
+                headers = {k.lower(): v for k, v in self.headers.items()}
+                status, data = tiny.answer(headers, self.command, self.path, self.rfile.read(int(length)))
             body = json.dumps(data).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -336,10 +442,33 @@ def serve(tiny, port, host="127.0.0.1"):
     return server
 
 
+def options(description):
+    p = argparse.ArgumentParser(description=description)
+    p.add_argument("--join", default="https://puretalk.chat", metavar="URL", help="a server on the network (default: %(default)s)")
+    p.add_argument("--url", help="this server's own https address, if it has one (default: get one from --join)")
+    p.add_argument("--port", type=int, default=8080, help="with --url: listen on this port of 127.0.0.1 (default: %(default)s)")
+    p.add_argument("--key", default="tiny-server.key", metavar="FILE", help="where this server's key is kept (default: %(default)s)")
+    return p
+
+
+def start(tiny, args):
+    """Makes the server reachable and introduces it to the network."""
+    join = args.join.rstrip("/")
+    try:
+        if tiny.url:
+            serve(tiny, args.port)
+        else:
+            tiny.use_relay(join)
+        status, answer = tiny.join(join)
+    except OSError as e:
+        raise SystemExit(f"{join} can't be reached: {e}") from None
+    if status != 200:
+        raise SystemExit(f"{join} said {status}. Can it open {tiny.url} from the internet?")
+    print(f"* On the network as {tiny.name}", flush=True)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("usage: python tiny_server.py <our public url> <port> <server to join>")
-    tiny = TinyServer(sys.argv[1].rstrip("/"))
-    serve(tiny, int(sys.argv[2]))
-    print("joined:", *tiny.join(sys.argv[3].rstrip("/")), flush=True)
+    args = options("A test server for the PureTalk network.").parse_args()
+    tiny = TinyServer(args.url and args.url.rstrip("/"), load_key(args.key))
+    start(tiny, args)
     threading.Event().wait()

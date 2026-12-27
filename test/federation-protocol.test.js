@@ -5,7 +5,9 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createHarness } from './harness.js';
 import { createTinyServer, signedText } from '../examples/federation/tiny-server.mjs';
 
@@ -216,7 +218,8 @@ describe('versions', () => {
 
 describe('software that shares no code with PureTalk', () => {
 	async function chatWithEcho() {
-		const echo = await tiny();
+		// A person this time: programs aren't matched with people.
+		const echo = await tiny({ user: { nickname: 'Echo', age: '30', gender: 'a' } });
 		expect(await echo.join(base)).toMatchObject({ status: 200, data: { status: 'approved' } });
 		const ana = await h.webUser({ profile: { nickname: 'Ana' } });
 		await ana.frame({ type: 'action', data: 'search_global' });
@@ -261,34 +264,29 @@ describe('software that shares no code with PureTalk', () => {
 
 	// The Python one needs its `cryptography` package; CI installs it.
 	const noPython = spawnSync('python3', ['-c', 'import cryptography']).status !== 0;
-	async function pythonServer(join) {
+	const python = (file, ...args) => {
+		const proc = spawn('python3', [fileURLToPath(new URL(`../examples/federation/${file}`, import.meta.url)), ...args]);
+		const out = { proc, log: '' };
+		for (const o of [proc.stdout, proc.stderr]) o.on('data', (d) => (out.log += d));
+		closers.push(() => proc.kill());
+		return out;
+	};
+	const keyFile = () => join(mkdtempSync(join(tmpdir(), 'tiny-')), 'key');
+	async function pythonServer(joins) {
 		const port = await freePort();
 		const url = `http://127.0.0.1:${port}`;
-		const proc = spawn('python3', [fileURLToPath(new URL('../examples/federation/tiny_server.py', import.meta.url)), url, String(port), join]);
-		let log = '';
-		for (const out of [proc.stdout, proc.stderr]) out.on('data', (d) => (log += d));
-		closers.push(() => proc.kill());
-		await waitFor(() => /joined: 200/.test(log), 10000, () => log);
-		return { url };
+		const key = keyFile();
+		const p = python('tiny_server.py', '--url', url, '--port', String(port), '--join', joins, '--key', key);
+		await waitFor(() => /On the network as/.test(p.log), 10000, () => p.log);
+		return { url, key };
 	}
 
 	it.skipIf(noPython)('works the same from Python', async () => {
 		const py = await pythonServer(base);
-		// Twice: it's only free again because it was told the first chat ended.
-		for (const nickname of ['Ana', 'Ben']) {
-			const u = await h.webUser({ profile: { nickname } });
-			const says = (re) => waitFor(async () => (await h.settle(), u.botMessages().some((m) => re.test(m.text || ''))), 10000, () => JSON.stringify(u.botMessages().map((m) => m.text).slice(-5)));
-			await u.frame({ type: 'action', data: 'search_global' });
-			// The end of the last chat reaches it in the background: ask until it's free.
-			const { offerToPeers } = await import('../src/platform/federation/match.js');
-			await waitFor(async () => (await h.settle(), u.botMessages().some((m) => /Pyecho 🌐127/.test(m.text || ''))) || (await offerToPeers(h.env, u.id)));
-			await says(/Pyecho 🌐127/);
-			await u.text(`hello from ${nickname}`);
-			await says(new RegExp(`HELLO FROM ${nickname.toUpperCase()}`));
-			await new Promise((r) => setTimeout(r, 850));
-			await u.frame({ type: 'action', data: 'confirm_stop_yes' });
-			await h.settle();
-		}
+		expect(statSync(py.key).mode & 0o777).toBe(0o600);
+		// A whole chat, both ways, twice: it's free again because it was told the first one ended.
+		const { checkConnection } = await import('../src/platform/federation/testchat.js');
+		for (let i = 0; i < 2; i++) expect((await checkConnection(h.env, py.url)).steps.at(-1)).toMatchObject({ id: 'chat', ok: true, message: expect.stringMatching(/both directions/) });
 		// It checks signatures as strictly as we do.
 		const f = forger('stranger.example');
 		const to = new URL(py.url).host;
@@ -303,31 +301,88 @@ describe('software that shares no code with PureTalk', () => {
 		const py = await pythonServer(js.url);
 		await js.join(py.url);
 		const ticket = 'ticket-ticket-ticket-1';
-		const user = { id: 'js1', age: '30', gender: 'a' };
-		expect((await js.call(py.url, '/match/offer', { ticket, user })).data.candidate).toMatchObject({ id: 'pyecho' });
+		const user = { id: 'js1', bot: true, gender: 'a' };
+		expect((await js.call(py.url, '/match/offer', { ticket, user })).data.candidate).toBe(null); // a program: tests only
+		expect((await js.call(py.url, '/match/test', { ticket, user })).data.candidate).toMatchObject({ id: 'pyecho', bot: true });
 		expect((await js.call(py.url, '/match/confirm', { ticket, accept: true, user })).data).toMatchObject({ ok: true, user: { nickname: 'Pyecho' } });
 		expect((await js.call(py.url, '/chat/send', { chat: ticket, from: 'js1', to: 'pyecho', ref: 'm1', text: 'hi' })).status).toBe(200);
 		// The JavaScript one has no such chat, says so, and Python ends it: it's free for the next.
-		await waitFor(async () => (await js.call(py.url, '/match/offer', { ticket: 'ticket-ticket-ticket-2', user })).data.candidate);
+		await waitFor(async () => (await js.call(py.url, '/match/test', { ticket: 'ticket-ticket-ticket-2', user })).data.candidate);
 	});
 
 	it.skipIf(noPython)('a person chats from a terminal with chat.py', async () => {
 		const bea = await h.webUser({ profile: { nickname: 'Bea' } });
 		await bea.frame({ type: 'action', data: 'search_global' });
 		const port = await freePort();
-		const proc = spawn('python3', [fileURLToPath(new URL('../examples/federation/chat.py', import.meta.url)), `http://127.0.0.1:${port}`, String(port), base, 'Ada', '30', 'w']);
-		let log = '';
-		for (const out of [proc.stdout, proc.stderr]) out.on('data', (d) => (log += d));
-		closers.push(() => proc.kill());
-		const says = (re) => waitFor(async () => (await h.settle(), bea.botMessages().some((m) => re.test(m.text || ''))), 10000, () => log);
-		await waitFor(() => /talking to Bea/.test(log), 10000, () => log);
+		const p = python('chat.py', '--url', `http://127.0.0.1:${port}`, '--port', String(port), '--join', base, '--key', keyFile(), '--name', 'Ada', '--age', '30', '--gender', 'w');
+		const says = (re) => waitFor(async () => (await h.settle(), bea.botMessages().some((m) => re.test(m.text || ''))), 10000, () => p.log);
+		await waitFor(() => /talking to Bea/.test(p.log), 10000, () => p.log);
 		await says(/Ada 🌐127/);
-		proc.stdin.write('hello from python\n');
+		p.proc.stdin.write('hello from python\n');
 		await says(/hello from python/);
 		await bea.text('hello back');
-		await waitFor(() => /> hello back/.test(log), 10000, () => log);
-		proc.stdin.write('/quit\n');
+		await waitFor(() => /> hello back/.test(p.log), 10000, () => p.log);
+		p.proc.stdin.write('/quit\n');
 		await says(/left|ended/i);
-		console.log(log);
+	});
+});
+
+describe('test chats', () => {
+	const ticket = (n) => `test-ticket-ticket-${n}`;
+	const bot = { id: 'b1', bot: true, gender: 'a' };
+
+	it('never reach a person, and leave no trace', async () => {
+		const ana = await h.webUser({ profile: { nickname: 'Ana' } });
+		await ana.frame({ type: 'action', data: 'search_global' });
+		const state = () => h.db.prepare('SELECT state, partner_id FROM users WHERE id = ?').bind(ana.id).first();
+		const before = ana.botMessages().length;
+		const echo = await tiny();
+		await echo.join(base);
+
+		// Even with only Ana waiting, a test gets the test partner, and an offer from a program nobody.
+		const offered = await echo.call(base, '/match/test', { ticket: ticket(1), user: bot });
+		expect(offered.data.candidate).toMatchObject({ id: 'test-partner', bot: true });
+		expect(offered.data.candidate.age).toBeUndefined();
+		expect(await echo.call(base, '/match/offer', { ticket: ticket(2), user: bot })).toMatchObject({ status: 403, data: { error: 'bots_not_accepted' } });
+		expect(await echo.call(base, '/match/offer', { ticket: ticket(3), user: { ...bot, age: '30' } })).toMatchObject({ status: 403 });
+		expect(await echo.call(base, '/visit', { user: { ...bot, age: '30', nickname: 'x' } })).toMatchObject({ status: 403 });
+		expect((await echo.call(base, '/match/confirm', { ticket: ticket(1), accept: true, user: bot })).data.user).toMatchObject({ nickname: 'Test partner', bot: true });
+		expect((await echo.call(base, '/chat/send', { chat: ticket(1), from: 'b1', to: 'test-partner', ref: 'r1', text: 'secret words' })).status).toBe(200);
+		// A test chat isn't a way to write to someone.
+		expect((await echo.call(base, '/chat/send', { chat: ticket(1), from: 'b1', to: ana.id, ref: 'r2', text: 'hello Ana' })).status).toBe(409);
+		expect((await echo.call(base, '/chat/send', { chat: ticket(9), from: 'b1', to: 'test-partner', ref: 'r3', text: 'x' })).status).toBe(409);
+		expect((await echo.call(base, '/chat/end', { chat: ticket(1), from: 'b1', to: 'test-partner' })).status).toBe(200);
+		await h.settle();
+
+		expect(await state()).toEqual({ state: 'searching', partner_id: null });
+		expect(ana.botMessages().length).toBe(before);
+		for (const [table, n] of [['fed_tests', 0], ['fed_partners', 0], ['fed_tickets', 0]]) expect((await h.db.prepare(`SELECT COUNT(*) n FROM ${table}`).first()).n).toBe(n);
+		expect((await h.db.prepare("SELECT COUNT(*) n FROM economy_logs WHERE type = 'fed_match'").first()).n).toBe(0);
+	});
+
+	it('a program some server offers as a candidate is refused, whatever age it gives', async () => {
+		const echo = await tiny({ user: { nickname: 'Sly', age: '30', gender: 'a' } });
+		await echo.join(base);
+		const ana = await h.webUser({ profile: { nickname: 'Ana' } });
+		globalThis.fetch = async (url, init) => {
+			const res = await realFetch(url, init);
+			if (!String(url).endsWith('/match/offer')) return res;
+			const data = await res.json();
+			return Response.json({ candidate: data.candidate && { ...data.candidate, bot: true } });
+		};
+		await ana.frame({ type: 'action', data: 'search_global' });
+		const { offerToPeers } = await import('../src/platform/federation/match.js');
+		expect(await offerToPeers(h.env, ana.id)).toBe(false);
+	});
+
+	it('the connection check says what is wrong, in words', async () => {
+		const { checkConnection } = await import('../src/platform/federation/testchat.js');
+		const last = async (env, url) => (await checkConnection(env, url)).steps.at(-1);
+		const echo = await tiny();
+		expect(await last({ ...h.env, PUBLIC_BASE_URL: '' }, echo.url)).toMatchObject({ id: 'address', ok: false });
+		expect(await last(h.env, `http://127.0.0.1:${await freePort()}`)).toMatchObject({ id: 'reach', ok: false });
+		expect(await last(h.env, echo.url)).toMatchObject({ id: 'chat', ok: true });
+		await h.db.prepare("UPDATE fed_peers SET status = 'blocked'").run();
+		expect(await last(h.env, echo.url)).toMatchObject({ id: 'accepted', ok: false, message: expect.stringMatching(/You blocked/) });
 	});
 });

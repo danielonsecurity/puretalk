@@ -536,6 +536,13 @@ export async function syncFederation(env, actor) {
 	return peerList(env, actor);
 }
 
+/** Admin → Federation → Check connection: tries a whole match with another server, without any person. */
+export async function checkFederation(env, actor, url) {
+	need(actor, 'admin');
+	const { checkConnection } = await import('../platform/federation/testchat.js');
+	return checkConnection(env, typeof url === 'string' && url ? url : null);
+}
+
 export async function setPeerStatus(env, actor, name, status, reason) {
 	need(actor, 'admin');
 	if (!['approved', 'blocked', 'pending'].includes(status)) throw new AdminError(400, 'bad_status');

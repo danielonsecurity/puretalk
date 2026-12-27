@@ -153,7 +153,7 @@ describe('friends on another server', () => {
 	it('gives a hostile server nothing about people it has no friendship with', async () => {
 		// It joins only now: its Echo would answer the searches above.
 		const port = await freePort();
-		evil = createTinyServer({ url: `http://127.0.0.1:${port}` });
+		evil = createTinyServer({ url: `http://127.0.0.1:${port}`, user: { nickname: 'Echo', age: '30', gender: 'a' } });
 		await evil.listen(port, '127.0.0.1');
 		expect((await evil.join(b.url)).status).toBe(200);
 		const post = (path, body) => evil.call(b.url, path, body);

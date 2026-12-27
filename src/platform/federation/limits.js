@@ -2,9 +2,9 @@
 //
 // What one server may ask of this one.
 
-/** Counts a request under `key`; true when there were more than `max` this minute. */
-export async function limited(env, key, max) {
-	const minute = Math.floor(Date.now() / 60000) * 60;
+/** Counts a request under `key`; true when there were more than `max` this minute (or other window). */
+export async function limited(env, key, max, windowSec = 60) {
+	const start = Math.floor(Date.now() / 1000 / windowSec) * windowSec;
 	const row = await env.DB.prepare(
 		`INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
 		 ON CONFLICT(key) DO UPDATE SET
@@ -12,7 +12,7 @@ export async function limited(env, key, max) {
 			window_start = excluded.window_start
 		 RETURNING count`,
 	)
-		.bind(key, minute)
+		.bind(key, start)
 		.first();
 	return (row?.count || 0) > max;
 }
@@ -52,14 +52,17 @@ const clampAge = (a) => {
 
 /**
  * What another server says about one of its people, made safe to store and show.
- * age is null when it isn't a real one; 18+ content needs an age that says 18.
+ * age is null when it isn't a real one, and for a bot, which has none; 18+ content needs
+ * an age that says 18.
  */
 export function remoteProfile(remote) {
 	const r = remote && typeof remote === 'object' ? remote : {};
-	const age = clampAge(r.age);
+	const bot = r.bot === true;
+	const age = bot ? null : clampAge(r.age);
 	const f = r.filters && typeof r.filters === 'object' ? r.filters : null;
 	return {
 		id: /^[\w.:-]{1,100}$/.test(String(r.id ?? '')) ? String(r.id) : '',
+		bot,
 		nickname: cleanText(r.nickname, 24),
 		age,
 		gender: ['m', 'w', 'd', 'a'].includes(r.gender) ? r.gender : 'a',

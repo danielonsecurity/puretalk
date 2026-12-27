@@ -5,6 +5,9 @@
 // a capability is there in every server. Check a capability, never a version number,
 // before relying on something new.
 
+import { nameFitsKey } from './keyname.js';
+import { fedFetch } from './relay.js';
+
 export const NETWORK = 'puretalk';
 export const PROTOCOL = 2;
 /** The oldest protocol we still talk to. */
@@ -14,6 +17,7 @@ export const CAPABILITIES = [
 	'media', // takes files at /media/<ext> (media.js)
 	'blocklist', // answers GET /blocklist (network.js)
 	'friends', // friends across servers: /friend and /friends/status (friends.js)
+	'test', // has a test partner: POST /match/test (testchat.js)
 ];
 
 const TIMEOUT_MS = 8000;
@@ -23,9 +27,9 @@ const UNREACHABLE_MS = 30 * 1000;
 export const nameOf = (url) => new URL(url).host.toLowerCase();
 
 /** Follows redirects only within the same host: an address must answer for itself. */
-async function fetchSameHost(url) {
+async function fetchSameHost(env, url) {
 	for (let hop = 0; hop < 3; hop++) {
-		const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'manual' });
+		const res = await fedFetch(env, url, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'manual' });
 		const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
 		if (!to) return res;
 		const next = new URL(to, url);
@@ -36,10 +40,10 @@ async function fetchSameHost(url) {
 }
 
 /** GET <url>/api/federation/v1/server, checked: the server must call itself by its address. */
-export async function fetchServerInfo(url) {
+export async function fetchServerInfo(env, url) {
 	let res;
 	try {
-		res = await fetchSameHost(`${url}/api/federation/v1/server`);
+		res = await fetchSameHost(env, `${url}/api/federation/v1/server`);
 	} catch (e) {
 		throw { error: 'unreachable', message: `${nameOf(url)} is not reachable (${e?.name || 'network error'})` };
 	}
@@ -51,6 +55,7 @@ export async function fetchServerInfo(url) {
 	if (String(info.name).toLowerCase() !== nameOf(url)) {
 		throw { error: 'name_mismatch', message: `${nameOf(url)} calls itself "${info.name}". Its FEDERATION_NAME must match its address.` };
 	}
+	if (!(await nameFitsKey(nameOf(url), info.key))) throw { error: 'name_mismatch', message: `${nameOf(url)} doesn't have the key its name was made from.` };
 	return {
 		name: nameOf(url),
 		key: info.key,
@@ -93,7 +98,7 @@ export async function rememberInfo(env, info) {
 export function refreshInfo(env, url) {
 	const name = nameOf(url);
 	if (!refreshing.has(name)) {
-		const p = fetchServerInfo(url)
+		const p = fetchServerInfo(env, url)
 			.then(async (info) => {
 				await rememberInfo(env, info);
 				return info;

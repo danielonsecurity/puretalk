@@ -70,7 +70,7 @@ npx wrangler d1 migrations apply puretalk-db --remote                        # e
 npx wrangler deploy
 ```
 
-Later updates: `git pull`, then `migrations apply` and `deploy` again.
+Later updates: `git pull`, then `npm run deploy`, which applies new migrations first.
 
 ## 5. The web app on Pages
 
@@ -103,6 +103,27 @@ npx wrangler tail                            # live logs
 - The web app loads, you can sign up and join a room.
 - Telegram: `/start` in your bot.
 - *Setup → Network* says "Connected to puretalk.chat".
+
+## Optional: give other servers an address (relay)
+
+With a relay, people can put a small server on the network without a domain, tunnel or
+open port: it connects to yours and becomes `pt-….example.com`. Only signed federation
+JSON passes through, never a web page. Skip this unless you want to run one.
+
+1. **DNS.** In the dashboard, your domain → *DNS* → *Add record*: type `A`, name `*`,
+   IPv4 `192.0.2.1` (a placeholder: nothing is ever sent there), *Proxied* (orange cloud).
+   Names that have their own record keep working as they are. The free certificate covers
+   one level, so `*.example.com` works and `*.relay.example.com` doesn't.
+2. **`wrangler.toml`.** Uncomment the four relay parts in `wrangler.example.toml` and copy
+   them to yours. `RELAY_DOMAIN` is the domain of the record, without `*.`.
+   The route also catches `/api/federation/` on your other subdomains. If a *separate*
+   PureTalk runs on one of them, give it a route of its own.
+3. **Deploy**, then try it from any computer: `python examples/federation/chat.py --test
+   --join https://chat.example.com`.
+
+To stop: remove `RELAY_DOMAIN` and deploy. To shut out one server, block it in the admin
+panel; its address stops working too. Limits: 5 new addresses an hour from one network,
+500 active ones, 600 requests a minute each.
 
 ## Notes
 

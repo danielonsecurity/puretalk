@@ -26,6 +26,7 @@ import { MEDIA_KINDS, mediaOf, mediaUrlAllowed, putMedia } from './media.js';
 import { NETWORK_WAIT_MS, countNetwork, matchingRules, networkMatchAllowed } from './network.js';
 import { deliver, outboxTick } from './outbox.js';
 import { once, undoOnce } from './protocol.js';
+import { confirmTest, endTest, isTestId, testMessage } from './testchat.js';
 
 const STANDIN_PREFIX = 'fedfed'; // stand-in ids look like 'fedfed..-....-4...-....-............'
 const PENDING_MS = 30_000;
@@ -241,7 +242,7 @@ export async function offerToPeers(env, userId, { servers = OFFER_SERVERS, attem
 async function accept(env, user, peer, ticket, candidate, profile) {
 	const userId = String(user.id);
 	const them = remoteProfile(candidate);
-	if (!them.id || !them.age || !networkMatchAllowed(them)) return 'unwanted';
+	if (!them.id || them.bot || !them.age || !networkMatchAllowed(them)) return 'unwanted';
 	// Our own rule, whatever the other server decided: never a minor with anyone who has 18+ on.
 	const minor = Number(them.age) < 18 || Number(user.profile?.age) < 18;
 	if (minor && (them.nsfwEnabled || user.profile?.nsfwEnabled)) return 'unwanted';
@@ -294,6 +295,8 @@ async function accept(env, user, peer, ticket, candidate, profile) {
 export async function handleOffer(env, peer, body) {
 	const remote = remoteProfile(body?.user);
 	const ticket = String(body?.ticket || '').slice(0, 64);
+	// Matching is for people. A program can talk to the test partner (testchat.js).
+	if (remote.bot) return { status: 403, data: { error: 'bots_not_accepted' } };
 	if (!remote.id || !remote.age || ticket.length < 16) return { status: 400, data: { error: 'bad_offer' } };
 	if (await limited(env, `fedoffer:${peer}`, OFFERS_PER_MINUTE)) return { status: 429, data: { error: 'slow_down' } };
 	if (!networkMatchAllowed(remote)) return { status: 200, data: { candidate: null } };
@@ -340,7 +343,7 @@ export async function handleOffer(env, peer, body) {
 export async function handleConfirm(env, peer, body) {
 	const ticket = String(body?.ticket || '');
 	const t = await env.DB.prepare('SELECT * FROM fed_tickets WHERE ticket = ? AND peer = ?').bind(ticket, peer).first();
-	if (!t) return { status: 404, data: { ok: false, error: 'unknown_ticket' } };
+	if (!t) return (await confirmTest(env, peer, body)) || { status: 404, data: { ok: false, error: 'unknown_ticket' } };
 	await env.DB.prepare('DELETE FROM fed_tickets WHERE ticket = ?').bind(ticket).run();
 	if (body.accept !== true) {
 		await claim(env, t.local_user_id, 'fed_pending', 'searching');
@@ -412,6 +415,7 @@ async function activeStandIn(env, peer, remoteUserId, localUserId) {
 
 let seq = 0;
 export async function handleChatSend(env, peer, body) {
+	if (isTestId(body?.to)) return testMessage(env, peer, body);
 	const row = await activeStandIn(env, peer, body?.from, body?.to);
 	if (row === 'not_ready' || (!row && (await (await import('./friends.js')).chatStarting(env, peer, body?.from, body?.chat)))) return { status: 503, data: { error: 'not_ready' } };
 	if (!row || otherChat(row, body)) return { status: 409, data: { error: 'no_chat' } };
@@ -474,6 +478,7 @@ export async function endedByRemote(env, standInId, chat) {
 }
 
 export async function handleChatEnd(env, peer, body) {
+	if (isTestId(body?.to)) return endTest(env, peer, body);
 	const row = await env.DB.prepare('SELECT user_id, chat FROM fed_partners WHERE peer = ? AND remote_user_id = ? AND active = 1')
 		.bind(peer, String(body?.from || ''))
 		.first();

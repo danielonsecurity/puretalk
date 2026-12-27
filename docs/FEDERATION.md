@@ -99,6 +99,27 @@ Works on Node and Cloudflare alike (plain signed HTTPS requests).
   admins you trust. A list never overrides a server you added, approved or blocked
   yourself, and its blocks go away when you stop following it.
 
+- **Check connection** (*Setup → Network*, *Admin → Federation*): tries your address and a
+  whole test chat with another server, and says in words what's wrong.
+
+## Test chats and programs
+
+A test chat is between two programs. It has its own endpoint, table and test partner
+(`src/platform/federation/testchat.js`) and never looks at the queue, so it can't reach
+someone who is searching, and isn't counted. Programs carry `bot: true` and no age, and
+are never matched with people.
+
+## Relay: servers without an address
+
+A server with `RELAY_DOMAIN` set gives small servers an address like
+`pt-k7f3….example.com`, passed on over a WebSocket they open
+(`src/platform/federation/relay.js`; [setting it up](DEPLOY.md)). The name is made from the server's key,
+which every server checks. It's for software that only speaks the protocol, like
+`examples/federation`: a full PureTalk has web pages and files, and needs its own address.
+On Node it works too, with a wildcard DNS record and certificate in front.
+
+What passes through can be read by the relay's owner, like messages by any home server.
+
 ## Friends across servers
 
 After a 1-on-1 with someone on another server, *Add friend* works as usual. Both

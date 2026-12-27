@@ -47,7 +47,7 @@ afterEach(async () => {
 
 async function tiny(opts) {
 	const port = await freePort();
-	const t = createTinyServer({ url: `http://127.0.0.1:${port}`, ...opts });
+	const t = createTinyServer({ url: `http://127.0.0.1:${port}`, user: { nickname: 'Echo', age: '30', gender: 'a' }, listed: true, ...opts });
 	await t.listen(port, '127.0.0.1');
 	closers.push(() => (t.server.closeAllConnections(), new Promise((r) => t.server.close(r))));
 	expect((await t.join(h.env.PUBLIC_BASE_URL)).status).toBe(200);

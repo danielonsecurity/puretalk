@@ -17,6 +17,7 @@
 import { serverKey, serverName } from './keys.js';
 import { signedFetch } from './client.js';
 import { cleanText } from './limits.js';
+import { fedFetch } from './relay.js';
 import { PROTOCOL, fetchServerInfo, incompatibility, nameOf, rememberInfo } from './protocol.js';
 import { instanceSettings } from '../../config/instance.js';
 
@@ -82,7 +83,7 @@ async function savePeer(env, existing, row) {
  */
 export async function acceptRotatedKey(env, peer, presentedKey) {
 	if (!peer?.url?.startsWith('https://')) return false;
-	const info = await fetchServerInfo(peer.url).catch(() => null);
+	const info = await fetchServerInfo(env, peer.url).catch(() => null);
 	// It must be that server's own address, not just any address serving this key.
 	if (info?.name !== peer.name || info.key !== presentedKey) return false;
 	await env.DB.prepare('UPDATE fed_peers SET public_key = ?, verified = 1, last_error = NULL WHERE name = ?').bind(presentedKey, peer.name).run();
@@ -97,7 +98,7 @@ export async function acceptRotatedKey(env, peer, presentedKey) {
 export async function introduce(env, url, source = 'manual') {
 	url = normalizeUrl(url);
 	if (!url) throw { error: 'bad_url', message: 'That is not a server address. Use e.g. chat.example.com or 203.0.113.5:8787.' };
-	const info = await fetchServerInfo(url);
+	const info = await fetchServerInfo(env, url);
 	const me = await serverKey(env);
 	if (info.name === serverName(env).toLowerCase() || info.key === me.publicKey) throw { error: 'self', message: 'That is this server.' };
 
@@ -157,7 +158,7 @@ export async function acceptHello(env, { name, publicKey }, body) {
 	const existing = await getPeer(env, name);
 	if (existing?.status === 'blocked') throw { status: 403, error: 'blocked' };
 
-	const info = claimed ? await fetchServerInfo(claimed).catch(() => null) : null;
+	const info = claimed ? await fetchServerInfo(env, claimed).catch(() => null) : null;
 	if (info && info.key !== publicKey) throw { status: 403, error: 'key_mismatch' };
 	if (existing && existing.public_key !== publicKey) {
 		// A known name with another key. Its address has to confirm it; for a server that never
@@ -238,7 +239,7 @@ export async function serverDirectory(env) {
 	const peers = (await activePeers(env)).filter((p) => !(p.down_until > Date.now())).slice(0, 50);
 	const list = await Promise.all(
 		peers.map(async (p) => {
-			const info = await fetch(`${p.url}/api/federation/v1/server`, { redirect: 'manual', signal: AbortSignal.timeout(2500) })
+			const info = await fedFetch(env, `${p.url}/api/federation/v1/server`, { redirect: 'manual', signal: AbortSignal.timeout(2500) })
 				.then((r) => (r.ok ? r.json() : null))
 				.catch(() => null);
 			const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 1e6) : null);

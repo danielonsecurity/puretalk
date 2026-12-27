@@ -279,6 +279,11 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 	// Federation: this server opens outbound sockets to the instances its users visit.
 	const { setFederationLinkDriver, resumeAllVisits } = await import('../federation/home.js');
 	const { default: WebSocketClient } = await import('ws');
+	// Addresses for servers that have none (RELAY_DOMAIN).
+	const { RELAY_PATH, authorizeRelay, createMemoryRelay, setRelayDriver } = await import('../federation/relay.js');
+	const relay = createMemoryRelay();
+	setRelayDriver(relay);
+	const relayWss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
 	setFederationLinkDriver((url) => new WebSocketClient(url));
 
 	// A Telegram bot connected in the setup wizard comes from the database (webhook mode).
@@ -316,6 +321,30 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 
 	server.on('upgrade', async (req, socket, head) => {
 		const url = new URL(req.url || '/', 'http://localhost');
+		if (url.pathname === RELAY_PATH) {
+			const { label, error } = await authorizeRelay(await toRequest(req, env), env).catch(() => ({ error: new Response(null, { status: 500 }) }));
+			if (error) {
+				const body = await error.text();
+				socket.write(`HTTP/1.1 ${error.status} Refused\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
+				return socket.destroy();
+			}
+			return relayWss.handleUpgrade(req, socket, head, (ws) => {
+				ws.isAlive = true;
+				ws.on('pong', () => (ws.isAlive = true));
+				ws.on('error', () => {});
+				const link = relay.add(label, ws);
+				ws.on('message', (raw) => {
+					ws.isAlive = true;
+					const text = raw.toString();
+					if (text === '{"type":"ping"}') ws.send('{"type":"pong"}');
+					else link.message(text);
+				});
+				ws.on('close', () => {
+					relay.remove(label, ws);
+					link.closed();
+				});
+			});
+		}
 		if (url.pathname !== '/api/ws') return socket.destroy();
 		const userId = await sessionUserId(env, url.searchParams.get('token')).catch(() => null);
 		if (!userId) {
@@ -377,6 +406,13 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 			ws.isAlive = false;
 			ws.ping();
 		}
+		for (const ws of relayWss.clients) {
+			if (!ws.isAlive) ws.terminate();
+			else {
+				ws.isAlive = false;
+				ws.ping();
+			}
+		}
 	}, HEARTBEAT_MS);
 
 	let cronRunning = false;
@@ -408,7 +444,8 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 			clearInterval(heartbeat);
 			clearInterval(cron);
 			for (const t of goneTimers.values()) clearTimeout(t);
-			for (const ws of wss.clients) ws.terminate();
+			for (const ws of [...wss.clients, ...relayWss.clients]) ws.terminate();
+			setRelayDriver(null);
 			await new Promise((r) => server.close(r));
 			await Promise.allSettled([...inflight]);
 			setRealtimeDriver(null);

@@ -5,7 +5,8 @@ is all you need to write your own: no PureTalk code or account is involved. Two
 small servers, written from this document alone and tested against PureTalk and
 each other, show it working in one file each:
 [JavaScript](../examples/federation/tiny-server.mjs) and
-[Python](../examples/federation/tiny_server.py). How PureTalk itself uses it is described in
+[Python](../examples/federation/tiny_server.py). `python tiny_server.py` puts one on the
+network without a domain or an open port. How PureTalk itself uses it is described in
 [FEDERATION.md](FEDERATION.md).
 
 The protocol is JSON over HTTPS, server to server. A person always belongs to
@@ -58,13 +59,20 @@ choosing a server; `listed: false` keeps it out of public lists. They are only w
 server says about itself: treat them as untrusted text. `name`
 MUST be the host this was fetched from. Only a server's own address says what
 its key is: never take it from a third server. Don't follow redirects to
-another host.
+another host. A server that gives out addresses (below, "Relays") adds
+`"relay": "example.com"`.
+
+**Names made from a key.** When the first label of a name is `pt-` and 16 characters
+of `a-z2-7`, it MUST be `pt-` followed by the first 10 bytes of the SHA-256 of the raw
+public key, in lower-case base32. Check this wherever you learn a server's key, and
+refuse others (`403 key_mismatch`). Such a server can't change its key.
 
 | Capability | Meaning |
 |---|---|
 | `media` | Takes files at `/media/<ext>` |
 | `blocklist` | Answers `GET /blocklist` |
 | `friends` | Takes `POST /friend` and `POST /friends/status` |
+| `test` | Has a test partner: `POST /match/test` |
 
 ## Signing
 
@@ -142,9 +150,13 @@ are not to be listed.
 
 `id` is 1 to 100 of `A-Z a-z 0-9 _ . : -`, and stays the same for a person, so
 that blocks last. It SHOULD NOT be usable for anything else. `age` is 13 to 99 and
-required. `gender` is `m`, `w`, `d` or `a`. `filters` is null or
+required, except for programs. `gender` is `m`, `w`, `d` or `a`. `filters` is null or
 `{ "genderPref": ["w"], "ageMin": 20, "ageMax": 40 }`. The names, `bio` and
 `country` are plain text: escape them when showing them.
+
+A **program** has `"bot": true` and no `age`: a server or a bot has none, only people
+do. Programs are for test chats. A server MUST NOT offer one to a person, and refuses an
+offer from one (`403 bots_not_accepted`).
 
 A server MUST NOT match anyone under 18 with a person whose `nsfwEnabled` is
 true, and both servers check this for themselves.
@@ -173,6 +185,14 @@ someone starts searching there.
 `user` is complete now, and so is the one in the answer. `accept: false` lets
 the person go; do it for every candidate you don't take. `404 unknown_ticket` or
 `409 gone` mean it's too late. The ticket is the chat's id from here on.
+
+### `POST /match/test` `{ ticket, user }` (capability `test`)
+
+Like an offer, but only the receiver's test partner, a program, is ever the `candidate`;
+nobody who is searching is involved or told. Confirm it, chat and end it as usual. The
+partner says something, then answers every message, which shows that both directions work.
+Use this while developing. It has an endpoint of its own so that a server that doesn't
+know it answers `404`, instead of finding you a person.
 
 ### `POST /chat/send`
 
@@ -256,6 +276,31 @@ PureTalk's own interface and isn't needed to be on the network; answer `404`.
 
 If you do: a host is not trusted by its visitors' home. Treat its text and links
 as untrusted, and never let one of its buttons act on the home server.
+
+## Relays
+
+A server without a public address can get one from a server that has `relay` in its
+`GET /server`: `https://<label>.<relay>`, where the label is made from its key (see
+"Servers and names"). It opens a WebSocket to `wss://<server>/api/federation/v1/relay`,
+with the usual signed headers on that `GET` (empty body; `X-PT-Server` is its new name,
+`X-PT-To` the relay server's). Then, as JSON text messages:
+
+```
+relay → you   { "type": "request", "id": "…", "method": "POST", "path": "/api/federation/v1/hello",
+                "headers": { "x-pt-server": "…", … }, "body": "…" }
+you → relay   { "type": "response", "id": "…", "status": 200, "body": "{…}" }
+```
+
+`body` is the exact text that was signed. Answer within 8 seconds, with JSON of at most
+64 KB and status 200 or 400 to 599. `{"type":"ping"}` gets `{"type":"pong"}`. A newer connection
+with the same key closes the older one with code `4001`: don't reconnect then. Otherwise
+reconnect, waiting longer each time. Requests you make yourself go straight to the other
+server, as always.
+
+A relay carries only this protocol: no `/media`, no web pages. It can read what passes
+through it, and drop it. It can't change or invent a request, because those are signed, or
+take over the name. It could forge an *answer*: those aren't signed. Use a relay you trust,
+or an address of your own.
 
 ## Limits and errors
 

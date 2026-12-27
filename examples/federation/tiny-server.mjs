@@ -1,6 +1,7 @@
 // A complete server for the PureTalk network in one file, written from
 // docs/PROTOCOL.md alone: it shares no code with PureTalk and needs only Node.
-// It has one user, "Echo", who waits for a 1-on-1 and repeats what they're told.
+// It has one user, "Echo", a program that repeats what it's told. Programs don't meet
+// people: it only takes part in test chats, unless you give it a person as its user.
 //
 //   node tiny-server.mjs https://my.example.com 8080 https://puretalk.chat
 //                        (our public address)    (port) (a server to join)
@@ -19,7 +20,7 @@ const sha256 = (body) => createHash('sha256').update(body).digest('base64url');
 export const signedText = ({ from, to, method, path, time, nonce, body }) =>
 	['puretalk-fed-2', from, to, method, path, time, nonce, sha256(body)].join('\n');
 
-export function createTinyServer({ url, user = { nickname: 'Echo', age: '30', gender: 'a' }, reply = (text) => `You said: ${text}`, blocklist = null }) {
+export function createTinyServer({ url, user = { nickname: 'Echo', bot: true, gender: 'a' }, reply = (text) => `You said: ${text}`, blocklist = null, listed = false }) {
 	const name = new URL(url).host.toLowerCase();
 	const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 	const myKey = publicKey.export({ format: 'jwk' }).x;
@@ -37,7 +38,7 @@ export function createTinyServer({ url, user = { nickname: 'Echo', age: '30', ge
 	let held = null; // { ticket, peer, until }: reserved, not confirmed yet
 	let chat = null; // { id, peer, them }
 
-	const about = { network: 'puretalk', software: 'tiny-server', name, url, key: myKey, protocol: 2, min_protocol: 2, mode: 'open', capabilities: blocklist ? ['blocklist'] : [], online: 1, rooms: 0, nsfw: false };
+	const about = { network: 'puretalk', software: 'tiny-server', name, url, key: myKey, protocol: 2, min_protocol: 2, mode: 'open', capabilities: [...(me.bot ? ['test'] : []), ...(blocklist ? ['blocklist'] : [])], listed, online: 1, rooms: 0, nsfw: false };
 
 	async function call(server, path, payload) {
 		const body = JSON.stringify(payload);
@@ -82,14 +83,21 @@ export function createTinyServer({ url, user = { nickname: 'Echo', age: '30', ge
 		return { name: f.from, key: h('x-pt-key'), nonce: f.nonce };
 	}
 
+	const hold = (peer, b) => {
+		if (chat || held?.until > Date.now() || typeof b.ticket !== 'string' || !b.user) return { candidate: null };
+		held = { ticket: b.ticket, peer, them: b.user, until: Date.now() + 30000 };
+		const { nickname, bio, country, ...lean } = me; // the name comes with the confirmation
+		return { candidate: lean };
+	};
+
 	const handlers = {
 		'/match/offer': (peer, b) => {
 			const minor = !(Number(b.user?.age) >= 18);
-			const free = !chat && !(held?.until > Date.now());
-			if (minor || !free || typeof b.ticket !== 'string') return { candidate: null };
-			held = { ticket: b.ticket, peer, them: b.user, until: Date.now() + 30000 };
-			const { nickname, bio, country, ...lean } = me; // the name comes with the confirmation
-			return { candidate: lean };
+			return me.bot || b.user?.bot || minor ? { candidate: null } : hold(peer, b);
+		},
+		'/match/test': (peer, b) => {
+			if (!me.bot) throw [404, 'not_found'];
+			return hold(peer, b);
 		},
 		'/match/confirm': (peer, b) => {
 			const t = held;

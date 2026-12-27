@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "puretalk-chat"
+version = "0.1.0"
+description = "Chat with people on the PureTalk network from a terminal, as a small server of your own"
+requires-python = ">=3.9"
+license = { text = "AGPL-3.0-or-later" }
+dependencies = ["cryptography>=42", "websockets>=15"]
+
+[project.scripts]
+puretalk-chat = "chat:main"
+
+[tool.setuptools]
+py-modules = ["chat", "tiny_server"]

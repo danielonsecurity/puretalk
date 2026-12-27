@@ -5,10 +5,12 @@
 
 // Exported under the Durable Object class name already deployed (see wrangler.toml).
 export { UserHub as LoungeRoom } from './objects/UserHub.js';
+export { FederationRelay } from './objects/FederationRelay.js';
 
 import { processUpdate, runScheduledSequencer } from './handlers/update.js';
 import { ensureInstanceSettings, nsfwAllowed } from './config/instance.js';
 import { setFederationLinkProxy } from './platform/federation/home.js';
+import { RELAY_PATH, authorizeRelay, handleRelayed } from './platform/federation/relay.js';
 
 // Visiting another server: a request can't hold a WebSocket, so the visitor's
 // own UserHub Durable Object holds the link to the host (objects/UserHub.js).
@@ -117,6 +119,11 @@ export default {
 		globalThis.ctx = ctx;
 		await ensureInstanceSettings(env);
 		const url = new URL(request.url);
+		// An address under our relay belongs to another server: nothing below applies to it.
+		if (env.RELAY_DOMAIN) {
+			const relayed = await handleRelayed(request, env);
+			if (relayed) return relayed;
+		}
 		const origin = corsOrigin(request, env);
 
 		if (request.method === 'OPTIONS') {
@@ -143,6 +150,14 @@ export default {
 			headers.set('X-PureTalk-User', userId);
 			const stub = env.USER_HUB.get(env.USER_HUB.idFromName(userId));
 			return stub.fetch(new Request('https://hub/connect', { method: 'GET', headers }));
+		}
+
+		// A server without an address of its own connects here (platform/federation/relay.js).
+		if (url.pathname === RELAY_PATH) {
+			if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected Upgrade: websocket', { status: 426 });
+			const { label, error } = await authorizeRelay(request, env);
+			if (error) return error;
+			return env.FED_RELAY.get(env.FED_RELAY.idFromName(label)).fetch(new Request('https://relay/connect', { headers: { Upgrade: 'websocket' } }));
 		}
 
 		if (url.pathname.startsWith('/api/media/put/') && request.method === 'PUT') {

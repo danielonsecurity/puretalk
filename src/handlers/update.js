@@ -23,6 +23,8 @@ export async function runScheduledSequencer(env, token) {
 
 		const { federationMaintenance } = await import('../platform/federation/peers.js');
 		await federationMaintenance(env).catch((e) => console.error('[FEDERATION-FAIL]', e));
+		await (await import('../platform/federation/testchat.js')).testTick(env).catch((e) => console.error('[FED-TEST-FAIL]', e));
+		if (env.RELAY_DOMAIN) await (await import('../platform/federation/relay.js')).relayTick(env).catch((e) => console.error('[FED-RELAY-FAIL]', e));
 		const { federatedMatchTick } = await import('../platform/federation/match.js');
 		await federatedMatchTick(env).catch((e) => console.error('[FED-MATCH-FAIL]', e));
 

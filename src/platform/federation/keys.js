@@ -7,6 +7,7 @@
 // (docs/PROTOCOL.md, "Signing").
 
 import { getKV, putKV } from '../../lib/kv.js';
+import { nameFitsKey } from './keyname.js';
 
 const ALG = { name: 'Ed25519' };
 export const MAX_SKEW_MS = 5 * 60 * 1000;
@@ -106,5 +107,6 @@ export async function verifyRequest(env, request, body) {
 		ok = false;
 	}
 	if (!ok) throw { status: 401, error: 'bad_signature' };
+	if (!(await nameFitsKey(name, publicKey))) throw { status: 403, error: 'key_mismatch' };
 	return { name, publicKey, onceKey: `req:${name}:${nonce}` };
 }
