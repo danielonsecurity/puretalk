@@ -98,6 +98,14 @@ export async function handleRegister(request, env) {
 			});
 		}
 
+		const { validEmail } = await import('../../platform/email.js');
+		if (!validEmail(email) || typeof password !== 'string' || typeof username !== 'string') {
+			return new Response(JSON.stringify({ error: 'Bad Request', message: 'Enter a valid email address.' }), {
+				status: 400,
+				headers: { 'Content-Type': 'application/json', ...getCorsHeaders(request) },
+			});
+		}
+
 		const existingEmail = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email.toLowerCase()).first();
 		if (existingEmail) {
 			return new Response(JSON.stringify({ error: 'Conflict', message: 'Email already registered.' }), {
@@ -157,7 +165,7 @@ export async function handleRegister(request, env) {
 			accountStatus = 'registered';
 			await env.DB.prepare("UPDATE users SET account_status = 'registered' WHERE id = ?").bind(userId).run();
 		} else {
-			mailSent = (await mail.sendVerificationEmail(env, { userId, email: email.toLowerCase(), nickname: finalNick })).ok;
+			mailSent = (await mail.sendVerificationEmail(env, { userId, email: email.toLowerCase(), ip: request.headers.get('CF-Connecting-IP') })).ok;
 		}
 
 		const sessionId = crypto.randomUUID();
@@ -583,8 +591,31 @@ export async function handleResendVerification(request, env) {
 	if (recent) return json({ error: 'Please wait a minute before asking again' }, 429);
 	await env.DB.prepare('INSERT OR REPLACE INTO cooldowns (key, expires_at) VALUES (?, ?)').bind(`verify_mail:${user.id}`, Date.now() + 60000).run();
 	const mail = await import('../../platform/email.js');
-	const r = await mail.sendVerificationEmail(env, { userId: user.id, email: row.email, nickname: user.profile?.nickname || 'there' });
+	const r = await mail.sendVerificationEmail(env, { userId: user.id, email: row.email, ip: request.headers.get('CF-Connecting-IP') });
 	return r.ok ? json({ message: 'Verification mail sent.' }) : json({ error: 'The verification mail could not be sent. Ask the instance admin.' }, 502);
+}
+
+/** POST /api/auth/forgot-password { email }: mails a link. The answer never tells whether the account exists. */
+export async function handleForgotPassword(request, env, ctx) {
+	const { email } = await request.json().catch(() => ({}));
+	const { mailResetLink, resetMode } = await import('../../core/password-reset.js');
+	const headers = getCorsHeaders(request);
+	if (resetMode(env) !== 'email') return Response.json({ error: 'no_email', message: 'This server sends no email. Ask its admin for a link to set a new password.' }, { status: 400, headers });
+	// In the background, so the time it takes doesn't tell either.
+	const work = mailResetLink(env, email, request.headers.get('CF-Connecting-IP')).catch((e) => console.error('[RESET-MAIL-FAIL]', e?.message || e));
+	if (ctx?.waitUntil) ctx.waitUntil(work);
+	else await work;
+	return Response.json({ ok: true, message: 'If this address has an account, a link is on its way. It works for an hour.' }, { headers });
+}
+
+/** POST /api/auth/reset-password { code, password }: sets it, logs everyone out and this browser in. */
+export async function handleResetPassword(request, env) {
+	const { code, password } = await request.json().catch(() => ({}));
+	const { resetPassword } = await import('../../core/password-reset.js');
+	const headers = getCorsHeaders(request);
+	const r = await resetPassword(env, code, password);
+	if (r.error) return Response.json(r, { status: 400, headers });
+	return Response.json({ ok: true, user_id: r.userId, session_id: await createSession(env, r.userId, request) }, { headers });
 }
 
 /**

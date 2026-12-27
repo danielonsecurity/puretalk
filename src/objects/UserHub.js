@@ -83,6 +83,11 @@ export class UserHub {
 		for (const ws of sockets) {
 			try {
 				for (const ev of events) ws.send(JSON.stringify(ev));
+				if (events.some((ev) => ev.type === 'session_terminated')) {
+					// Not left to the client: one that ignores it would stay in.
+					ws.serializeAttachment({}); // no userId: nothing it still sends is handled
+					ws.close(4003, 'session ended');
+				}
 				n++;
 			} catch {}
 		}

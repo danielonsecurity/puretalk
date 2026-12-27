@@ -360,13 +360,22 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 		ws.isAlive = true;
 		ws.userId = userId;
 		ws.on('pong', () => (ws.isAlive = true));
-		const sink = { send: (s) => ws.readyState === ws.OPEN && ws.send(s) };
+		let ended = false; // its session is over (session_terminated)
+		const sink = {
+			send: (s) => ws.readyState === ws.OPEN && ws.send(s),
+			close: () => {
+				ended = true;
+				ws.close(4003, 'session ended');
+				setTimeout(() => ws.terminate(), 2000).unref();
+			},
+		};
 		hub.add(userId, sink);
 
 		let queue = Promise.resolve(); // frames from one socket are handled in order
 		ws.on('message', (raw) => {
 			ws.isAlive = true;
 			queue = queue.then(async () => {
+				if (ended) return;
 				let frame;
 				try {
 					frame = JSON.parse(raw.toString());

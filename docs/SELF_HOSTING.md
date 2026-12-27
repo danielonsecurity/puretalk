@@ -97,6 +97,14 @@ create bots. Choose how mail goes out:
 The verification link points at `PUBLIC_BASE_URL`, so that must be reachable
 by your users. Admins can also verify accounts by hand in the admin panel.
 
+**Forgotten passwords:** with email, people get a link from *Forgot password?* on the sign-in
+page. Without it, an admin makes one (admin panel, the user, *Password reset link*) and sends
+it to them; for an admin's own account: `puretalk-admin reset-link you@example.com`.
+
+Strangers can make your server send mail to any address, so it is limited: 5 a day to each
+address, 10 an hour from each IP, and `EMAIL_DAILY_LIMIT` in all. Use a domain or subdomain
+kept for this, and with Resend a key that can only send from it.
+
 ## Backups
 
 Everything lives in `data/`. For a consistent online copy of the database:

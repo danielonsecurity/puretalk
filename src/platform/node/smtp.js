@@ -75,6 +75,8 @@ function connection(socket) {
 }
 
 export async function sendSmtp(env, { from, to, subject, text }) {
+	// A line break in an address would become a command of its own.
+	if (/[\r\n]/.test(from + to) || /[<>,\s]/.test(to)) throw new Error('not an email address');
 	const host = env.SMTP_HOST;
 	const secure = String(env.SMTP_SECURE || '').toLowerCase() === 'true' || Number(env.SMTP_PORT) === 465;
 	const port = Number(env.SMTP_PORT) || (secure ? 465 : 587);

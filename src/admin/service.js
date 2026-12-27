@@ -393,6 +393,15 @@ const ACTIONS = {
 		if (role === 'mod') await notify(env, target.id, `🛡️ <b>You are now a ${brandName()} moderator.</b> The admin panel is in the web app.`);
 		return { role };
 	},
+	/** A link to set a new password, for the admin to pass on (servers without email). */
+	async reset_password(env, actor, target) {
+		need(actor, 'admin');
+		protectStaff(actor, target);
+		const row = await env.DB.prepare('SELECT email FROM users WHERE id = ?').bind(target.id).first();
+		if (!row?.email) throw new AdminError(400, 'no_email_login'); // Telegram, Google or guest
+		const { adminResetLink } = await import('../core/password-reset.js');
+		return { link: await adminResetLink(env, target.id) };
+	},
 	async coins(env, actor, target, { amount = 0, reason = '' }) {
 		need(actor, 'admin');
 		const n = Math.trunc(Number(amount));

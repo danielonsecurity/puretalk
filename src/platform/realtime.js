@@ -81,6 +81,8 @@ export function createMemoryHub() {
 			for (const s of set) {
 				try {
 					for (const ev of events) s.send(JSON.stringify(ev));
+					// Not left to the client: one that ignores it would stay in.
+					if (events.some((ev) => ev.type === 'session_terminated')) s.close?.();
 					n++;
 				} catch {
 					set.delete(s);
