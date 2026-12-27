@@ -26,17 +26,24 @@ export async function handleMatchingCallbacks(context) {
 			return handleMatchingCallbacks({ ...context, data: 'start_1v1' });
 		}
 
+		// The alert's own rules (alertCandidates): no programs, adults with adults and teens with teens.
+		const [mine, theirs] = [user, target].map((u) => parseInt(u.profile.age, 10));
+		const program = await env.DB.prepare('SELECT 1 FROM bots WHERE user_id IN (?, ?)').bind(user.id, target.id).first();
+		if (program || isNaN(mine) || isNaN(theirs) || mine >= 18 !== theirs >= 18) {
+			return answerCallback(cb.id, token, t(lang, 'err_user_not_found'), true);
+		}
 		if (user.profile.nsfwEnabled !== target.profile.nsfwEnabled) {
 			return answerCallback(cb.id, token, t(lang, 'err_party_nsfw_gate'), true);
 		}
-		if ((user.blocked || []).includes(targetId) || (target.blocked || []).includes(chatId)) {
+		// (targetId is their public alias; blocks and chats go by account id)
+		if (target.id === user.id || (user.blocked || []).includes(target.id) || (target.blocked || []).includes(user.id)) {
 			return answerCallback(cb.id, token, t(lang, 'err_user_not_found'), true);
 		}
 
 		await answerCallback(cb.id, token, t(lang, 'msg_connecting_now_toast', { default: 'Connecting...' }));
 
 		const { performConnection } = await import('./join.js');
-		return performConnection(chatId, user, targetId, target, env, token, cb);
+		return performConnection(chatId, user, target.id, target, env, token, cb);
 	}
 
 	if (data === 'start_1v1') {

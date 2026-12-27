@@ -176,6 +176,60 @@ export async function clearAllLobbies(env) {
 // ============================================================
 globalThis.recentAlerts = globalThis.recentAlerts || new Map();
 
+const ALERT_ACTIVE_MS = 30 * 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+/** 0: on in the last 10 minutes, 1: hour, 2: day, 3: week, 4: month. */
+const awayTier = (ms) => [HOUR_MS / 6, HOUR_MS, 24 * HOUR_MS, 7 * 24 * HOUR_MS].filter((limit) => ms > limit).length;
+
+/**
+ * Who to tell that someone is looking for a 1-on-1, most recently active first. Only
+ * people: never bots, accounts that blocked the bot or were closed, Telegram group
+ * members who never opened the bot, or anyone away for a month. Adults hear about
+ * adults and teens about teens, like the room cards (greeters.js).
+ */
+export async function alertCandidates(env, searcherId, searcher, now = Date.now()) {
+	const myAge = parseInt(searcher.profile?.age, 10);
+	if (isNaN(myAge)) return [];
+	const { getLobbyIds } = await import('../config/lobbies.js');
+	const lobbies = getLobbyIds();
+	const { calculateTrustScore } = await import('./user.js');
+	const { results } = await env.DB.prepare(
+		`SELECT u.id, u.bot_id, u.state, u.group_id, u.last_action_ts FROM users u
+		 WHERE u.id != ? AND u.state IN ('idle', 'in_group') AND u.last_action_ts > ?
+		   AND CAST(u.age AS INTEGER) ${myAge >= 18 ? '>= 18' : 'BETWEEN 1 AND 17'}
+		   AND COALESCE(u.group_only, 0) = 0 AND u.id NOT LIKE 'fedfed%'
+		   AND u.id NOT IN (SELECT user_id FROM bots)
+		   AND u.id NOT IN (SELECT user_id FROM banned_users)
+		   AND u.id NOT IN (SELECT user_id FROM jail_sentences WHERE expires_at = 0 OR expires_at > ?)
+		   AND u.id NOT IN (SELECT blocked_id FROM blocks WHERE user_id = ?)
+		   AND u.id NOT IN (SELECT user_id FROM blocks WHERE blocked_id = ?)
+		   AND NOT EXISTS (SELECT 1 FROM cooldowns c WHERE c.key = 'last_alert_to:' || u.id AND c.expires_at > ?)
+		 ORDER BY u.last_action_ts DESC LIMIT 100`,
+	)
+		.bind(searcherId, now - ALERT_ACTIVE_MS, now, searcherId, searcherId, now)
+		.all();
+
+	const out = [];
+	for (const row of results || []) {
+		if (row.state === 'in_group' && !lobbies.includes(row.group_id)) continue;
+		if (globalThis.recentAlerts.get(row.id) > now) continue;
+		const cand = await getUser(env, row.id);
+		if (!cand || searcher.lastPartner === row.id) continue;
+		if (!!searcher.profile.nsfwEnabled !== !!cand.profile.nsfwEnabled) continue;
+		if (searcher.wallet?.oneShotFilter || searcher.wallet?.one_shot_filter) {
+			if (!prefMatches(searcher.profile.genderPref, cand.profile?.gender) || !ageInRange(cand.profile?.age, searcher.profile.ageMin, searcher.profile.ageMax)) continue;
+		}
+		if (cand.wallet?.one_shot_filter) {
+			if (!prefMatches(cand.profile?.genderPref, searcher.profile.gender) || !ageInRange(searcher.profile.age, cand.profile?.ageMin, cand.profile?.ageMax)) continue;
+		}
+		let score = parseFloat(calculateTrustScore(cand)) || 0;
+		if (cand.wallet?.isPremium) score += 5;
+		if (cand.state === 'in_group') score += 2;
+		out.push({ id: row.id, botId: row.bot_id || 'no_alias', data: cand, tier: awayTier(now - row.last_action_ts), score });
+	}
+	return out.sort((x, y) => x.tier - y.tier || y.score - x.score);
+}
+
 export async function notifyBestCandidate(env, searcherId, searcherUser, token) {
 	// 🎯 UNIFIED RESOLUTION: Support both Telegram IDs and UUIDs
 	const searcherUuid = await resolveIdentity(env, searcherId);
@@ -206,122 +260,8 @@ export async function notifyBestCandidate(env, searcherId, searcherUser, token) 
 		return;
 	}
 
-	const { results: activeUsers } = await env.DB.prepare(
-		`SELECT id, bot_id, state, group_id, last_action_ts, created_at, rating_sum, rating_count, gifts_count
-		 FROM users
-		 WHERE id != ? AND state IN ('idle', 'in_group')
-		 ORDER BY last_action_ts DESC LIMIT 500`,
-	)
-		.bind(searcherUuid)
-		.all();
-
-	let candidates = [];
-	const { getLobbyIds } = await import('../config/lobbies.js');
-	const permanentLobbies = getLobbyIds();
-	const { calculateTrustScore } = await import('./user.js');
-
-	for (const row of activeUsers) {
-		const uid = row.id;
-		const botId = row.bot_id || 'no_alias';
-		const isEligible = row.state === 'idle' || (row.state === 'in_group' && permanentLobbies.includes(row.group_id));
-		if (!isEligible) continue;
-
-		// 🎯 BAN CHECK
-		const { isUserBanned } = await import('../lib/db.js');
-		if (await isUserBanned(env, uid)) continue;
-
-		// 🎯 JAIL CHECK
-		const { isUserJailed } = await import('../lib/db.js');
-		if (await isUserJailed(env, uid)) continue;
-
-		// 🛡️ CONCURRENCY SHIELD
-		const memoryLockUid = globalThis.recentAlerts.get(uid.toString());
-		const memoryLockBotId = globalThis.recentAlerts.get(botId.toString());
-		if ((memoryLockUid && memoryLockUid > nowTs) || (memoryLockBotId && memoryLockBotId > nowTs)) continue;
-
-		// 🛡️ RECIPIENT COOLDOWN
-		const alertToRow = await env.DB.prepare(
-			`SELECT 1 FROM cooldowns
-			 WHERE (key = ? OR key = ?)
-			   AND CAST(expires_at AS INTEGER) > CAST(? AS INTEGER)`,
-		)
-			.bind(`last_alert_to:${uid}`, `last_alert_to:${botId}`, nowTs)
-			.first();
-		if (alertToRow) continue;
-
-		const cand = await getUser(env, uid);
-		if (!cand) continue;
-
-		if ((searcherUser.blocked || []).includes(uid)) continue;
-
-		if (!DISABLE_REMATCH_COOLDOWN) {
-			if (searcherUser.lastPartner === uid) continue;
-		}
-
-		// 🎯 SFW/NSFW Cross-matching logic
-		if (!ALLOW_CROSS_NSFW_SFW) {
-			if (searcherUser.profile.nsfwEnabled !== cand.profile.nsfwEnabled) continue;
-		}
-
-		if (searcherUser.lastPartner === uid) continue;
-		if (searcherUser.profile.nsfwEnabled !== cand.profile.nsfwEnabled) continue;
-
-		let iAcceptThem = true;
-		let iAgeOk = true;
-		let theyAcceptMe = true;
-		let theyAgeOk = true;
-
-		const useMyFilters = searcherUser.wallet?.one_shot_filter === true;
-		if (useMyFilters) {
-			iAcceptThem = prefMatches(searcherUser.profile?.genderPref, cand.profile?.gender);
-			iAgeOk = ageInRange(cand.profile?.age, searcherUser.profile?.ageMin, searcherUser.profile?.ageMax);
-		}
-
-		const candUsesFilters = cand.wallet?.one_shot_filter === true;
-		if (candUsesFilters) {
-			theyAcceptMe = prefMatches(cand.profile?.genderPref, searcherUser.profile?.gender);
-			theyAgeOk = ageInRange(searcherUser.profile?.age, cand.profile?.ageMin, cand.profile?.ageMax);
-		}
-
-		if (!iAcceptThem || !theyAcceptMe || !iAgeOk || !theyAgeOk) continue;
-
-		let priorityScore = parseFloat(calculateTrustScore(cand));
-
-		// 📉 RECENCY DECAY PENALTY
-		const lastAlertRow = await env.DB.prepare(
-			`SELECT expires_at FROM cooldowns
-			 WHERE key = ? OR key = ?`,
-		)
-			.bind(`last_alert_to:${uid}`, `last_alert_to:${botId}`)
-			.first();
-
-		if (lastAlertRow) {
-			const actualAlertTs = lastAlertRow.expires_at - 12 * 60 * 60 * 1000;
-			const elapsedSinceAlert = nowTs - actualAlertTs;
-			if (elapsedSinceAlert > 0 && elapsedSinceAlert < 12 * 60 * 60 * 1000) {
-				priorityScore -= 15.0;
-			}
-		}
-
-		if (cand.wallet?.isPremium) {
-			priorityScore += 5.0;
-		}
-
-		const lastAction = cand.lastActionTs || cand.createdAt || 0;
-		if (nowTs - lastAction < 24 * 60 * 60 * 1000) {
-			priorityScore += 1.0;
-		}
-
-		if (cand.state === 'in_group' && permanentLobbies.includes(cand.groupId)) {
-			priorityScore += 2.0;
-		}
-
-		candidates.push({ id: uid, botId: botId, data: cand, score: priorityScore });
-	}
-
+	const candidates = await alertCandidates(env, searcherUuid, searcherUser, nowTs);
 	if (candidates.length === 0) return;
-
-	candidates.sort((a, b) => b.score - a.score);
 
 	const { sleep } = await import('../lib/utils.js');
 	const maxCampaignSize = Math.min(candidates.length, 3);

@@ -20,8 +20,9 @@ export async function handleCommsAdmin(cmd, args, chatId, env, token, user) {
 			// 🛡️ SECURITY & RETENTION: Select only non-deactivated, non-banned target IDs to save API time
 			const { results: targets } = await env.DB.prepare(
 				`SELECT id FROM users 
-				 WHERE state != 'deactivated' 
-				   AND id NOT IN (SELECT user_id FROM banned_users)`,
+				 WHERE state != 'deactivated' AND COALESCE(group_only, 0) = 0
+				   AND id NOT IN (SELECT user_id FROM banned_users)
+				   AND id NOT IN (SELECT user_id FROM bots)`,
 			).all();
 
 			const activeUserIds = (targets || []).map((r) => r.id);
@@ -333,8 +334,9 @@ export async function handleCommsAdmin(cmd, args, chatId, env, token, user) {
 				const { results: candidates } = await env.DB.prepare(
 					`SELECT id, bot_id, state, group_id, country, location, bot_lang 
 					 FROM users 
-					 WHERE state != 'deactivated' 
-					   AND id NOT IN (SELECT user_id FROM banned_users)`,
+					 WHERE state != 'deactivated' AND COALESCE(group_only, 0) = 0
+					   AND id NOT IN (SELECT user_id FROM banned_users)
+				   AND id NOT IN (SELECT user_id FROM bots)`,
 				).all();
 
 				if (!candidates || candidates.length === 0) {
