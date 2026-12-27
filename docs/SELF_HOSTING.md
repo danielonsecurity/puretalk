@@ -49,6 +49,10 @@ Build `puretalk-webapp` with `VITE_API_URL` pointing at this server, then either
 host `dist/` anywhere (add its origin to `ALLOWED_ORIGINS`) or serve it from the
 same origin with `WEBAPP_DIR=/path/to/dist`.
 
+People can also reach this server from the web app of another PureTalk server (its server menu)
+and from the [Android app](https://github.com/danielonsecurity/puretalk-webapp/tree/main/android).
+To keep other web apps out, list only yours in `ALLOWED_ORIGINS`; the Android app still works.
+
 Behind nginx/Caddy, set `TRUST_PROXY=1` (the number of proxies: 2 if Cloudflare's proxy
 is in front of it too) so rate limits see real client IPs, and
 proxy WebSockets on `/api/ws`:

@@ -30,6 +30,9 @@ setFederationLinkProxy({
 	close: (userId) => globalThis.env?.USER_HUB && hubPost(globalThis.env, userId, 'close', { userId }),
 });
 
+/** The Android app's own page (puretalk-webapp, android/). Logins are Bearer tokens, never cookies, so an origin gives no rights by itself. */
+const APP_ORIGIN = 'https://app.puretalk.invalid';
+
 function corsOrigin(request, env) {
 	const origin = request.headers.get('Origin');
 	if (!origin) return null;
@@ -37,7 +40,8 @@ function corsOrigin(request, env) {
 		.split(',')
 		.map((s) => s.trim())
 		.filter(Boolean);
-	if (allowed.length === 0) return origin; // dev: reflect
+	// None set: web apps of other servers may use this one too (their server menu).
+	if (allowed.length === 0 || origin === APP_ORIGIN) return origin;
 	return allowed.includes(origin) ? origin : null;
 }
 
