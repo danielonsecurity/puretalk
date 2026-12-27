@@ -134,7 +134,7 @@ function getBaseType(type) {
 
 export async function getPersonalStatsData(env, user, lang, timeWindow = 'lifetime', logPageIdx = 0) {
 	let dateLimit = 0;
-	let windowLabel = 'Lifetime 🌍';
+	let windowLabel = 'Last 90 Days 📅';
 
 	if (timeWindow === '24h') {
 		dateLimit = Date.now() - 24 * 60 * 60 * 1000;

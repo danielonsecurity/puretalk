@@ -272,11 +272,7 @@ export const PARTY_TIME_OPTIONS = [
 	{ label: 'party_time_3d', mins: 4320 },
 ];
 
-export const WELCOME_BONUS = 100;
-export const DAILY_BONUS = 10;
-export const STREAK_BONUS = 5;
 export const STREAK_CAP_DAYS = 6;
-export const REFERRAL_REWARD = 100;
 export const MAX_GROUP_SIZE = 5;
 export const RATE_LIMIT_MSGS = 20;
 export const RATE_LIMIT_WINDOW = 10;
@@ -368,9 +364,7 @@ export const DARE_COUNT_SFW = 250;
 export const TRUTH_COUNT_NSFW = 270;
 export const DARE_COUNT_NSFW = 270;
 
-export const RATING_REWARD = 3;
 
-export const TARGETED_MATCH_COST = 100;
 
 export const ROOM_ACTIVITY_MIN_TIME_MS = 10 * 60 * 1000; // 10 minutes of active talking
 export const ROOM_ACTIVITY_MIN_MSGS = 10; // Minimum of 10 messages within that window

@@ -47,6 +47,16 @@ export async function resolveIdentity(env, input) {
 	return null;
 }
 
+// The balance as it was read, kept on the wallet. saveUser adds the difference since then, so
+// coins that moved meanwhile (another tab, a tip, a prize) aren't overwritten. A symbol: copies keep it, JSON doesn't.
+const COINS_READ = Symbol('coins read');
+
+/** Sets an in-memory balance to what the database says. */
+export function setBalance(user, coins) {
+	user.wallet.coins = coins;
+	user.wallet[COINS_READ] = coins;
+}
+
 function webStateSig(u) {
 	return [u.state, u.partnerId || '', u.groupId || '', u.wallet?.coins || 0, u.account_status || '', u.profile?.nickname || ''].join('|');
 }
@@ -128,9 +138,10 @@ export async function getUser(env, userId) {
 				isPremium: !!row.is_premium,
 				premiumUntil: row.premium_until,
 				boostUntil: row.boost_until,
-				one_shot_filter: !!row.one_shot_filter,
-				welcome_claimed: !!row.welcome_claimed,
-				profile_bonus_claimed: !!row.profile_bonus_claimed,
+				oneShotFilter: !!row.one_shot_filter,
+				welcomeClaimed: !!row.welcome_claimed,
+				profileBonusClaimed: !!row.profile_bonus_claimed,
+				[COINS_READ]: row.coins || 0,
 			},
 			stats: {
 				matches: row.matches,
@@ -302,7 +313,14 @@ export async function saveUser(env, userId, user) {
 			batchQueries.push(env.DB.prepare('INSERT INTO user_no_trans (user_id, target_id) VALUES (?, ?)').bind(uuid, t)),
 		);
 
+		const read = w[COINS_READ];
+		if (read !== undefined) delete flatUser.coins;
 		await upsert(env.DB, 'users', 'id', flatUser);
+		const change = Math.trunc((w.coins || 0) - (read ?? w.coins ?? 0));
+		if (change) {
+			const row = await env.DB.prepare('UPDATE users SET coins = MAX(0, coins + ?) WHERE id = ? RETURNING coins').bind(change, uuid).first();
+			if (row) setBalance(user, row.coins);
+		} else if (read === undefined && user.wallet) setBalance(user, w.coins || 0);
 		await env.DB.batch(batchQueries);
 
 		// A member's bots follow their NSFW setting and age (cheap no-op for everyone else).

@@ -45,7 +45,7 @@ export async function handleEventsApi(request, env, path, method) {
 			activities: Object.entries(core.ACTIVITIES).map(([key, a]) => ({ key, emoji: a.emoji, label: t(lang, `ev_act_${key}`), defaultTitle: core.defaultTitle(key, lang) })),
 			pending: isStaff ? await Promise.all((await core.pendingEvents(env)).map(view)) : [],
 			prizeAmounts: core.PRIZE_AMOUNTS,
-			featurePrice: (await import('../../core/shop.js')).FEATURE_EVENT_PRICE,
+			featurePrice: (await import('../../core/coin-rules.js')).coinRule('feature_event'),
 			coins: user.wallet?.coins || 0,
 			limits: { titleMin: core.TITLE_MIN, titleMax: core.TITLE_MAX, maxUpcoming: core.MAX_UPCOMING, minAheadMs: core.MIN_AHEAD_MS, maxAheadMs: core.MAX_AHEAD_MS },
 			isStaff,

@@ -5,6 +5,7 @@ import { sendMenuOrEdit, sendMenu, sendMessage } from '../lib/telegram.js';
 import { getUser, resolveIdentity } from '../lib/db.js';
 import { t } from '../config/locales.js';
 import { esc } from '../lib/utils.js';
+import { coinRule } from '../core/coin-rules.js';
 
 // ============================================================
 // 🎯 AGNOSTIC DATA MODELS
@@ -169,7 +170,7 @@ export async function renderPremiumShopForTelegram(chatId, token, premiumData, l
 		`• 💎 <b>Unlimited Safety Net:</b> Automatically refilled with 100 🪙 whenever you fall under 100!\n` +
 		`• ♾️ <b>Unlimited Arcade:</b> Daily gambling loss limits completely lifted!\n` +
 		`• ⏳ <b>Double Streaks:</b> Earn double baseline coins on daily claims!\n` +
-		`• 🔎 <b>50% Match Discount:</b> Filtered searches cost only 50 🪙!\n` +
+		`• 🔎 <b>50% Match Discount:</b> Filtered searches cost only ${Math.floor(coinRule('match_filter') / 2)} 🪙!\n` +
 		`• 🎁 <b>20% Gift Discount:</b> Send items to friends at 20% off!\n` +
 		`• ✨ <b>Aesthetic Prestige:</b> Your messages render in bold-underline italics!\n\n` +
 		`<i>Select your subscription tier:</i>`;

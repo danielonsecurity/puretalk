@@ -406,12 +406,10 @@ const ACTIONS = {
 		need(actor, 'admin');
 		const n = Math.trunc(Number(amount));
 		if (!n || Math.abs(n) > 1_000_000) throw new AdminError(400, 'bad_amount');
-		const fresh = await getUser(env, target.id);
-		fresh.wallet.coins = Math.max(0, (fresh.wallet.coins || 0) + n);
-		await saveUser(env, target.id, fresh);
-		await logTransaction(env, target.id, n, `admin_${n > 0 ? 'grant' : 'deduct'}`);
+		const { mint } = await import('../core/wallet.js');
+		const { coins } = await mint(env, target.id, n, `admin_${n > 0 ? 'grant' : 'deduct'}`);
 		if (n > 0) await notify(env, target.id, `🎁 <b>You received ${n} 🪙</b>${reason ? ` — ${String(reason).replace(/[<>&]/g, '').slice(0, 200)}` : ''}`);
-		return { coins: fresh.wallet.coins };
+		return { coins };
 	},
 	async premium(env, actor, target, { days = 0 }) {
 		need(actor, 'admin');
@@ -474,6 +472,22 @@ export async function botList(env, actor) {
 			createdAt: r.created_at,
 		})),
 	};
+}
+
+/** The Coins page: how many there are, where they come from, rewards and prices. */
+export async function coinsView(env, actor) {
+	need(actor, 'admin');
+	const { COIN_RULES, coinRule, coinStats } = await import('../core/coin-rules.js');
+	return { stats: await coinStats(env), rules: COIN_RULES.map((r) => ({ key: r.key, group: r.group, label: r.label, hint: r.hint || null, max: r.max, usual: r.value, value: coinRule(r.key) })) };
+}
+
+export async function saveCoins(env, actor, { rules } = {}) {
+	need(actor, 'admin');
+	const { saveCoinRules } = await import('../core/coin-rules.js');
+	const changes = await saveCoinRules(env, rules);
+	if (!changes) throw new AdminError(400, 'bad_amount');
+	if (Object.keys(changes).length) await audit(env, actor, 'coin_rules', null, changes);
+	return coinsView(env, actor);
 }
 
 /** Bots from the store: see, add, change, remove (platform/bots/store.js). */

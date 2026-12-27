@@ -13,6 +13,7 @@ import {
 } from '../lib/db.js';
 import { sendMessageHTML } from '../lib/telegram.js';
 import { esc } from '../lib/utils.js';
+import { coinRule } from './coin-rules.js';
 
 const MIN_PAYROLL_MESSAGES = 15; // Requires 15 active chat messages in the room to qualify [1]
 
@@ -66,7 +67,7 @@ export async function processClubPayroll(env, clubId, employeeId, token) {
 // Clubs: rules shared by Telegram and the web
 // ============================================================
 //
-// - Anyone verified whose account is a week old can open one for CREATE_COST.
+// - Anyone verified whose account is a week old can open one for createCost().
 // - Entry tickets (owner's prices); everyone gets one free visit per club first.
 // - What people pay inside goes 80% to the club's treasury (20% leaves the
 //   economy); the owner withdraws it to their wallet.
@@ -75,7 +76,7 @@ export async function processClubPayroll(env, clubId, employeeId, token) {
 //   who wrote at least ACTIVE_MIN_MESSAGES there that week.
 
 
-export const CREATE_COST = 200;
+export const createCost = () => coinRule('club');
 export const MIN_ACCOUNT_AGE_MS = 7 * 24 * 3600 * 1000;
 export const TRIAL_MS = 30 * 60 * 1000;
 export const OWNER_SHARE = 0.8;
@@ -107,7 +108,7 @@ export function canCreateClub(user, now = Date.now()) {
 		const days = Math.ceil((MIN_ACCOUNT_AGE_MS - (now - user.createdAt)) / DAY);
 		return { ok: false, message: `❌ Your account needs to be a week old to open a club (${days} more day${days === 1 ? '' : 's'}).` };
 	}
-	if ((user.wallet?.coins || 0) < CREATE_COST) return { ok: false, message: `❌ Opening a club costs ${CREATE_COST} 🪙.` };
+	if ((user.wallet?.coins || 0) < createCost()) return { ok: false, message: `❌ Opening a club costs ${createCost()} 🪙.` };
 	return { ok: true };
 }
 
@@ -153,11 +154,9 @@ export async function withdraw(env, user, clubId, amount, chatId = null) {
 	if (!amount || amount <= 0) return { ok: false, message: '❌ Enter a positive number.' };
 	const res = await env.DB.prepare('UPDATE clubs SET balance = balance - ? WHERE id = ? AND balance >= ?').bind(amount, clubId, amount).run();
 	if (!res.meta?.changes) return { ok: false, message: `❌ The treasury has only ${club.balance} 🪙.` };
-	const fresh = await getUser(env, user.id);
-	fresh.wallet.coins = (fresh.wallet.coins || 0) + amount;
-	await saveUser(env, user.id, fresh);
-	user.wallet.coins = fresh.wallet.coins;
-	await logTransaction(env, user.id, amount, `club_withdraw_${clubId}`);
+	const { credit, sync } = await import('./wallet.js');
+	await credit(env, user.id, amount, `club_withdraw_${clubId}`);
+	await sync(env, user);
 	return { ok: true, amount, balance: club.balance - amount };
 }
 

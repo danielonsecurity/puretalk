@@ -763,7 +763,6 @@ export async function handleSystemAdmin(cmd, args, chatId, env, token) {
 
 				// Synchronize the total sink metrics in the economy logger
 				const { trackEconomy } = await import('../../lib/db.js');
-				await trackEconomy(env, totalReclaimed, 'sink');
 				await trackEconomy(env, totalReclaimed, 'econ_spend_adminburn');
 
 				auditReport += `🏁 <b>Purge Complete!</b>\nReclaimed a total of <b>${totalReclaimed} 🪙</b> back from circulation.`;

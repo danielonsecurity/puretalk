@@ -78,7 +78,7 @@
 	"rate_already_done": "{icon_check} <b>Evaluare completă!</b>\n\nPoți gestiona acest utilizator mai jos:",
 	"rate_already_done_ext": "✅ <b>Impresie Salvată</b>\nAi evaluat deja acest utilizator astăzi. Poți actualiza evaluarea mâine dacă te răzgândești.",
 	"rate_text": "⭐ <b>Evaluează-ți partenerul</b>\nCum a fost conversația?",
-	"rate_text_ext": "Cum a fost conversația ta? Evaluarea ta ajută la calcularea Scorului de Încredere (Trust Score) al utilizatorului.\n\n🎁 <b>Vei câștiga +3 🪙</b> pentru trimiterea evaluării!",
+	"rate_text_ext": "Cum a fost conversația ta? Evaluarea ta ajută la calcularea Scorului de Încredere (Trust Score) al utilizatorului.\n\n🎁 <b>Vei câștiga +{coin_rating} 🪙</b> pentru trimiterea evaluării!",
 	"shop_boost_ghost_desc": "Ascunde-ți profilul în chaturile de grup timp de 24 de ore",
 	"shop_boost_ghost_name": "👻 Mod invizibil",
 	"shop_boost_priority_desc": "Sari peste rând și găsește un partener înaintea tuturor.",

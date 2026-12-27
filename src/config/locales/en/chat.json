@@ -157,8 +157,8 @@
     "err_invite_expired": "❌ <b>Invitation Expired:</b> This invitation is older than 12 hours and has expired.",
 
 
-    "msg_ref_campaign_female_note": "\n\n🌸 <b>Special Campaign:</b> You earn <b>500 🪙</b> for inviting another woman, and <b>100 🪙</b> for inviting a man!",
-    "msg_ref_campaign_normal_note": "\n\n🎁 <b>Campaign Bonus:</b> Earn <b>100 🪙</b> for every friend you invite!",
+    "msg_ref_campaign_female_note": "\n\n🌸 <b>Special Campaign:</b> You earn <b>{coin_referral_women} 🪙</b> for inviting another woman, and <b>{coin_referral} 🪙</b> for inviting a man!",
+    "msg_ref_campaign_normal_note": "\n\n🎁 <b>Campaign Bonus:</b> Earn <b>{coin_referral} 🪙</b> for every friend you invite!",
 
     "lobby_name_xxx": "Porn",
 

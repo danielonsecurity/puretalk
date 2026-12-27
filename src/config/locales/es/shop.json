@@ -94,7 +94,7 @@
 	"rate_already_done": "{icon_check} <b>¡Calificación completada!</b>\n\nTodavía puedes gestionar a este usuario abajo:",
 	"rate_already_done_ext": "✅ <b>Impresión Guardada</b>\nYa has calificado a este usuario hoy. Puedes actualizar tu calificación mañana si cambias de opinión.",
 	"rate_text": "⭐ <b>Califica a tu pareja</b>\n¿Qué tal estuvo el chat?",
-	"rate_text_ext": "¿Qué tal estuvo tu conversación? Tu calificación ayuda a calcular el Trust Score del usuario.\n\n🎁 ¡<b>Ganarás +3 🪙</b> por enviar tu calificación!",
+	"rate_text_ext": "¿Qué tal estuvo tu conversación? Tu calificación ayuda a calcular el Trust Score del usuario.\n\n🎁 ¡<b>Ganarás +{coin_rating} 🪙</b> por enviar tu calificación!",
 	"shop_boost_ghost_desc": "Oculta tu perfil en los chats de grupo durante 24 horas",
 	"shop_boost_ghost_name": "👻 Modo fantasma",
 	"shop_boost_priority_desc": "Salta la fila y empareja antes que los demás.",

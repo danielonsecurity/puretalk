@@ -78,7 +78,7 @@
 	"rate_already_done": "{icon_check} <b>Puanlama tamamlandı!</b>\n\nBu kullanıcıyı aşağıdan yönetmeye devam edebilirsiniz:",
 	"rate_already_done_ext": "✅ <b>İzlenim Kaydedildi</b>\nBu kullanıcıyı bugün zaten puanladınız. Fikriniz değişirse yarın tekrar güncelleyebilirsiniz.",
 	"rate_text": "⭐ <b>Partnerini puanla</b>\nSohbet nasıldı?",
-	"rate_text_ext": "Sohbetiniz nasıldı? Değerlendirmeniz, kullanıcının Güven Puanını (Trust Score) hesaplamaya yardımcı olur.\n\n🎁 Değerlendirmenizi gönderdiğiniz için <b>+3 🪙 kazanacaksınız</b>!",
+	"rate_text_ext": "Sohbetiniz nasıldı? Değerlendirmeniz, kullanıcının Güven Puanını (Trust Score) hesaplamaya yardımcı olur.\n\n🎁 Değerlendirmenizi gönderdiğiniz için <b>+{coin_rating} 🪙 kazanacaksınız</b>!",
 	"shop_boost_ghost_desc": "Profilini grup sohbetlerinde 24 saat gizle",
 	"shop_boost_ghost_name": "👻 Hayalet modu",
 	"shop_boost_priority_desc": "Sırayı atla ve herkesten önce eşleş.",

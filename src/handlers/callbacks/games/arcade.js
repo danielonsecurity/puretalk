@@ -14,6 +14,8 @@ import {
 import { sendMessageHTML, tg, answerCallback } from '../../../lib/telegram.js';
 import { t } from '../../../config/locales.js';
 import { compactDisplayName } from '../../../core/user.js';
+import { pay, credit, sync } from '../../../core/wallet.js';
+import { setBalance } from '../../../lib/db.js';
 
 export async function handleArcadeCallbacks(context) {
 	const { env, user, data, chatId, token, msgId, cb, ctx } = context;
@@ -50,10 +52,8 @@ export async function handleArcadeCallbacks(context) {
 			return answerCallback(cb.id, token, alertText, true);
 		}
 
-		user.wallet.coins -= scaledCost;
-		await logTransaction(env, userUuid, -scaledCost, `arcade_wager_${gameId}`);
+		if (!(await pay(env, user, scaledCost, `arcade_wager_${gameId}`))) return answerCallback(cb.id, token, t(user.profile?.botLang || 'en', 'err_low_coins', { amount: scaledCost }), true);
 		await saveUser(env, userUuid, user);
-		await trackEconomy(env, scaledCost, 'sink');
 		await trackEconomy(env, scaledCost, 'econ_spend_arcade_total');
 
 		await updateDailyNetLoss(env.DB, userUuid, scaledCost);
@@ -76,8 +76,8 @@ export async function handleArcadeCallbacks(context) {
 		const originalMsgId = res?.result?.message_id;
 
 		if (!rollVal) {
-			user.wallet.coins += scaledCost;
-			await saveUser(env, userUuid, user);
+			await credit(env, userUuid, scaledCost, `arcade_refund_${gameId}`);
+			await sync(env, user);
 			await updateDailyNetLoss(env.DB, userUuid, -scaledCost);
 			return sendMessageHTML(chatId, '❌ Connection issue. Bet refunded.', token);
 		}
@@ -103,7 +103,7 @@ export async function handleArcadeCallbacks(context) {
 		if (scaledPrize > 0) {
 			const freshUser = await getUser(env, userUuid);
 			if (freshUser) {
-				user.wallet.coins = freshUser.wallet.coins;
+				setBalance(user, freshUser.wallet.coins);
 			}
 
 			user.wallet.coins += scaledPrize;

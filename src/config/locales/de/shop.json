@@ -94,7 +94,7 @@
 	"rate_already_done": "{icon_check} <b>Bewertung abgeschlossen!</b>\n\nDu kannst diesen Nutzer unten weiterhin verwalten:",
 	"rate_already_done_ext": "✅ <b>Eindruck gespeichert</b>\nDu hast diesen Nutzer heute bereits bewertet. Du kannst deine Bewertung morgen aktualisieren, falls sich deine Meinung ändert.",
 	"rate_text": "⭐ <b>Bewerte deinen Partner</b>\nWie war der Chat?",
-	"rate_text_ext": "Wie war deine Unterhaltung? Deine Bewertung hilft dabei, den Trust Score des Nutzers zu berechnen.\n\n🎁 <b>Du verdienst +3 🪙</b> für das Abgeben deiner Bewertung!",
+	"rate_text_ext": "Wie war deine Unterhaltung? Deine Bewertung hilft dabei, den Trust Score des Nutzers zu berechnen.\n\n🎁 <b>Du verdienst +{coin_rating} 🪙</b> für das Abgeben deiner Bewertung!",
 	"shop_boost_ghost_desc": "Verstecke dein Profil in Gruppenchats für 24 Stunden",
 	"shop_boost_ghost_name": "👻 Geistermodus",
 	"shop_boost_priority_desc": "Überspringe die Warteschlange und werde vor allen anderen gematcht.",

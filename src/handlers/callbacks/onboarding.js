@@ -1,6 +1,6 @@
 // src/handlers/callbacks/onboarding.js
 
-import { GENDERS, DEFAULT_BOUNDARIES, WELCOME_BONUS, BOUNDARY_PAIRS } from '../../config/constants.js';
+import { GENDERS, DEFAULT_BOUNDARIES, BOUNDARY_PAIRS } from '../../config/constants.js';
 import { saveUser } from '../../core/user.js';
 import { sendOnboardingPrefMenu } from '../../ui/profile.js';
 import { sendMessageHTML, sendMenuOrEdit, answerCallback } from '../../lib/telegram.js';
@@ -8,23 +8,29 @@ import { t } from '../../config/locales.js';
 import { SUPPORTED_LANGUAGES } from '../../config/geo.js';
 import { esc } from '../../lib/utils.js';
 
+import { coinRule } from '../../core/coin-rules.js';
+import { logTransaction } from '../../lib/db.js';
+
 export async function handleOnboardingCallbacks({ env, user, data, chatId, token, msgId, cb }) {
 	const lang = user.profile.botLang || 'en';
 
 	// 🎁 WELCOME STARTER CHEST RESOLUTION (Step 1)
 	if (data === 'ob_claim_chest') {
-		const { trackEconomy, logTransaction } = await import('../../lib/db.js');
+		const { trackEconomy } = await import('../../lib/db.js');
 
-		user.wallet.coins = (user.wallet.coins || 0) + 100;
+		// Only once, however often the button is pressed.
+		if (user.wallet.welcomeClaimed || user.profile.setupCompleted) return answerCallback(cb?.id, token);
+		const gift = coinRule('welcome');
+		user.wallet.coins = (user.wallet.coins || 0) + gift;
 		user.wallet.welcomeClaimed = true;
 		user.state = 'onboarding_age';
 		user.awaitingInput = 'ob_age';
 		await saveUser(env, chatId, user);
 
-		await trackEconomy(env, 100, 'faucet');
-		await logTransaction(env, chatId, 100, 'welcome_bonus');
+		await trackEconomy(env, gift, 'faucet');
+		await logTransaction(env, chatId, gift, 'welcome_bonus');
 
-		await answerCallback(cb?.id, token, '🎉 Welcome Chest Opened! +100 🪙 credited!', true);
+		await answerCallback(cb?.id, token, `🎉 Welcome Chest Opened! +${gift} 🪙 credited!`, true);
 
 		return sendMenuOrEdit(chatId, t(user.profile.botLang, 'ob_age_prompt'), [], token, msgId, 'HTML');
 	}
@@ -99,7 +105,8 @@ export async function handleOnboardingCallbacks({ env, user, data, chatId, token
 		user.activeTitle = user.titles[0];
 
 		if (!user.wallet.welcomeClaimed) {
-			user.wallet.coins = (user.wallet.coins || 0) + WELCOME_BONUS;
+			user.wallet.coins = (user.wallet.coins || 0) + coinRule('welcome');
+			await logTransaction(env, user.id || chatId, coinRule('welcome'), 'welcome_bonus');
 			user.wallet.welcomeClaimed = true;
 		}
 
@@ -160,7 +167,8 @@ export async function handleOnboardingCallbacks({ env, user, data, chatId, token
 		user.activeTitle = user.titles[0];
 
 		if (!user.wallet.welcomeClaimed) {
-			user.wallet.coins = (user.wallet.coins || 0) + WELCOME_BONUS;
+			user.wallet.coins = (user.wallet.coins || 0) + coinRule('welcome');
+			await logTransaction(env, user.id || chatId, coinRule('welcome'), 'welcome_bonus');
 			user.wallet.welcomeClaimed = true;
 		}
 
@@ -208,7 +216,8 @@ export async function handleOnboardingCallbacks({ env, user, data, chatId, token
 		user.profile.genderPref = ['m', 'w', 'd', 'a'];
 
 		if (!user.wallet.welcomeClaimed) {
-			user.wallet.coins = (user.wallet.coins || 0) + WELCOME_BONUS;
+			user.wallet.coins = (user.wallet.coins || 0) + coinRule('welcome');
+			await logTransaction(env, user.id || chatId, coinRule('welcome'), 'welcome_bonus');
 			user.wallet.welcomeClaimed = true;
 		}
 
@@ -281,7 +290,7 @@ async function sendOnboardingIntro(chatId, user, token, msgId = null) {
 
 	let txt =
 		`🎉 <b>WELCOME TO PURETALK!</b> 🏆\n` +
-		`You successfully opened your Welcome Chest and received <b>+100 🪙 PureCoins!</b>\n\n` +
+		`You successfully opened your Welcome Chest and received <b>+${coinRule('welcome')} 🪙 PureCoins!</b>\n\n` +
 		`To ensure you have the best possible experience, we highly recommend reading this quick-start guide:\n\n` +
 		`👤 <b>1. Configure Your Profile (Highly Recommended)</b>\n` +
 		`• Type <code>/profile</code> right now to customize your experience. We highly recommend <b>setting a unique nickname</b>, <b>verifying your country</b>, and <b>selecting your interests</b> (like <code>Gaming</code>, <code>Coding</code>, or <code>Music</code>) to unlock specialized matching lounges!\n\n` +

@@ -13,7 +13,9 @@ Telegram or the web alike). See docs/ARCHITECTURE.md.
 - **Accounts are uuids** (`users.id`). Telegram ids only appear in `identities`;
   never compare or store them as account ids.
 - **Coins** only move through `src/core/wallet.js` (one guarded update); never
-  create coins outside the documented rewards.
+  create coins outside the documented rewards. Amounts of rewards and prices are
+  rules an admin can change (`src/core/coin-rules.js`): use `coinRule('daily')`,
+  and `{coin_daily}` in texts.
 - **Strings** live in `src/config/locales/<lang>/*.json` (English first; other
   languages fall back to English).
 - **Migrations** go in `migrations/NNNN_name.sql`, additive only (old code must

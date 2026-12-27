@@ -486,7 +486,6 @@ export async function handleUserAdmin(cmd, args, chatId, env, token) {
 
 			if (amount > 0) {
 				await trackEconomy(env, amount, 'econ_gen_grant');
-				await trackEconomy(env, amount, 'faucet');
 
 				const { logTransaction } = await import('../../lib/db.js');
 				await logTransaction(env, uuid, amount, 'admin_grant');
@@ -502,7 +501,6 @@ export async function handleUserAdmin(cmd, args, chatId, env, token) {
 			} else if (amount < 0) {
 				const burnAmount = Math.abs(amount);
 				await trackEconomy(env, burnAmount, 'econ_spend_adminburn');
-				await trackEconomy(env, burnAmount, 'sink');
 			}
 
 			return sendMessageHTML(

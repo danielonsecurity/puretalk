@@ -33,6 +33,7 @@ import {
 	resolveIdentity,
 } from '../lib/db.js';
 import { sendMessageHTML } from '../lib/telegram.js';
+import { setBalance } from '../lib/db.js';
 
 export { getLiveShoutouts, getShoutoutById, getPendingShoutouts, getShoutoutsOf };
 
@@ -206,7 +207,9 @@ export async function postShoutout(env, user, { text, tier: tierKey, vibe, actio
 	}
 
 	if (total > 0) {
-		user.wallet.coins -= total;
+		const row = await env.DB.prepare('UPDATE users SET coins = coins - ? WHERE id = ? AND coins >= ? RETURNING coins').bind(total, user.id, total).first();
+		if (!row) return fail('coins', t(lang, 'err_low_coins', { amount: total })); // spent elsewhere just now
+		setBalance(user, row.coins);
 		await saveUser(env, user.id, user);
 	}
 	if (fee > 0) {

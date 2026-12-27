@@ -13,10 +13,11 @@
 
 import { t } from '../config/locales.js';
 import { esc } from '../lib/utils.js';
-import { getUser, logTransaction, trackEconomy } from '../lib/db.js';
+import { getUser, logTransaction, trackEconomy, setBalance } from '../lib/db.js';
+import { coinRule } from './coin-rules.js';
 import { sendMessageHTML } from '../lib/telegram.js';
 
-export const TIP_BURN = 0.1;
+export const tipBurn = () => coinRule('tip_fee') / 100;
 export const TIP_AMOUNTS = [10, 50, 100, 500];
 export const BOT_MAX_AMOUNT = 1000;
 export const BOT_REQUEST_TTL_MS = 10 * 60 * 1000;
@@ -47,9 +48,30 @@ export async function credit(env, userId, amount, type, targetId = null) {
 	return balanceOf(env, userId);
 }
 
+/** Takes coins from the person acting, for a game, a deposit and the like. False if they haven't enough. */
+export async function pay(env, user, amount, type, targetId = null) {
+	const left = await debit(env, user.id, amount, type, targetId);
+	await sync(env, user);
+	return left !== null;
+}
+
+/**
+ * New coins for someone (rewards, an admin's gift), or coins taken away (a negative amount,
+ * never more than they have). With credit() of held coins, the only way coins appear.
+ * @returns {{ changed: number, coins: number }}
+ */
+export async function mint(env, userId, amount, type) {
+	const n = Math.trunc(Number(amount)) || 0;
+	const have = await balanceOf(env, userId);
+	const changed = n < 0 ? -Math.min(-n, have) : n;
+	const coins = changed > 0 ? await credit(env, userId, changed, type) : changed < 0 ? await debit(env, userId, -changed, type) : have;
+	if (coins === null) return { changed: 0, coins: await balanceOf(env, userId) }; // spent it just now
+	return { changed, coins };
+}
+
 /** In-memory copies of these accounts (the caller's `user`) follow the database. */
 export async function sync(env, ...users) {
-	for (const u of users) if (u?.wallet) u.wallet.coins = await balanceOf(env, u.id);
+	for (const u of users) if (u?.wallet) setBalance(u, await balanceOf(env, u.id));
 }
 
 /**
@@ -72,14 +94,14 @@ export async function transfer(env, fromId, toId, amount, { type = 'transfer', b
 // Tips
 // ============================================================
 
-/** A tip from one person to another: 10% is destroyed. The person tipped is told. */
+/** A tip from one person to another: part of it is destroyed (coin rule tip_fee). The person tipped is told. */
 export async function tip(env, from, toId, amount, token = env.BOT_TOKEN) {
 	const lang = langOf(from);
 	const to = await getUser(env, toId);
 	if (!to) return fail('gone', t(lang, 'err_user_not_found'));
 	const { hasBlockConflict } = await import('../lib/db.js');
 	if (await hasBlockConflict(env, from.id, to.id)) return fail('blocked', t(lang, 'wallet_err_blocked'));
-	const r = await transfer(env, from.id, to.id, amount, { type: 'tip', burn: TIP_BURN, lang });
+	const r = await transfer(env, from.id, to.id, amount, { type: 'tip', burn: tipBurn(), lang });
 	if (!r.ok) return r;
 	await sync(env, from);
 	const { displayName } = await import('./user.js');

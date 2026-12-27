@@ -78,7 +78,7 @@
 	"rate_already_done": "{icon_check} <b>Đã đánh giá xong!</b>\n\nBạn vẫn có thể quản lý người dùng này bên dưới:",
 	"rate_already_done_ext": "✅ <b>Đã lưu ấn tượng</b>\nBạn đã đánh giá người dùng này hôm nay. Bạn có thể cập nhật lại vào ngày mai nếu thay đổi ý kiến.",
 	"rate_text": "⭐ <b>Đánh giá đối phương</b>\nCuộc trò chuyện thế nào?",
-	"rate_text_ext": "Cuộc trò chuyện của bạn thế nào? Đánh giá của bạn giúp tính Điểm tin cậy (Trust Score) của người dùng.\n\n🎁 <b>Bạn sẽ nhận được +3 🪙</b> khi gửi đánh giá của mình!",
+	"rate_text_ext": "Cuộc trò chuyện của bạn thế nào? Đánh giá của bạn giúp tính Điểm tin cậy (Trust Score) của người dùng.\n\n🎁 <b>Bạn sẽ nhận được +{coin_rating} 🪙</b> khi gửi đánh giá của mình!",
 	"shop_boost_ghost_desc": "Ẩn hồ sơ của bạn trong nhóm chat trong 24 giờ",
 	"shop_boost_ghost_name": "👻 Chế độ Ẩn Danh",
 	"shop_boost_priority_desc": "Bỏ qua hàng đợi và ghép đôi trước mọi người.",

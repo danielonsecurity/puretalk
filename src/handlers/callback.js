@@ -44,7 +44,6 @@ async function handleCallbackInner(cb, env, ctx) {
 	const adminId = env.ADMIN_ID ? env.ADMIN_ID.toString() : '0';
 
 	try {
-		console.log(`[CALLBACK-ENTRY] Chat: ${chatId} | Data: "${data}"`);
 
 		// 1. BAN CHECK
 		const { isUserBanned } = await import('../lib/db.js');
@@ -528,9 +527,9 @@ async function handleCallbackInner(cb, env, ctx) {
 			return answerCallback(cb.id, token, '❌ Admin Only', true);
 		}
 
-		console.warn(`[CALLBACK-UNHANDLED] No route matched for data: "${data}"`);
+		console.warn(`[CALLBACK-UNHANDLED] ${data.match(/^[a-z]+(_[a-z]+)?/)?.[0] || '?'}`);
 	} catch (err) {
-		console.error(`[CALLBACK-CRASH] Chat: ${chatId} | Error: ${err.stack || err}`);
+		console.error(`[CALLBACK-CRASH] ${err.stack || err}`);
 
 		// 🛡️ UN-HANG SAFETY GATE: Instantly answers the callback to stop the loading wheel
 		if (cb && cb.id) {

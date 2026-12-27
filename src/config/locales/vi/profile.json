@@ -47,7 +47,7 @@
 	"ob_gender_warn": "<b>Bước 4/5 — Giới tính của bạn</b>\n\nChọn giới tính của bạn. Điều này giúp người khác tìm thấy bạn dễ hơn:",
 	"menu_ob_pref_text": "<b>Bước 5/5 — Ưu tiên ghép đôi:</b>\n\nBạn muốn gặp gỡ ai?",
 	"ob_complete_title": "🎉 <b>Thiết lập Hoàn tất!</b>\nBạn đã nhận được <b>{bonus} 🪙</b>!",
-	"ob_skipped": "⏭ <b>Đã bỏ qua thiết lập ban đầu.</b>\nSử dụng cài đặt ẩn danh mặc định. Bạn có thể hoàn thiện hồ sơ bất cứ lúc nào để nhận phần thưởng 50 🪙!",
+	"ob_skipped": "⏭ <b>Đã bỏ qua thiết lập ban đầu.</b>\nSử dụng cài đặt ẩn danh mặc định. Bạn có thể hoàn thiện hồ sơ bất cứ lúc nào để nhận phần thưởng {coin_profile} 🪙!",
 	"btn_skip_nick": "👤 Giữ Ẩn danh",
 	"btn_enable_nsfw": "🔞 Bật NSFW",
 	"btn_stay_sfw": "🟢 Chỉ dùng SFW",

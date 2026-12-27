@@ -5,6 +5,7 @@ import { displayName, migrateUser, karmaOf, getKarmaTier, saveUser, getBadge } f
 import { t } from '../config/locales.js';
 import { esc } from '../lib/utils.js';
 import { startLink } from '../lib/links.js';
+import { coinRule } from '../core/coin-rules.js';
 
 // ============================================================
 // 🎯 AGNOSTIC DATA MODELS
@@ -380,13 +381,13 @@ export async function renderReferralMenuForTelegram(chatId, token, refData, lang
 	if (refData.isFemale) {
 		const campaignNote =
 			t(lang, 'msg_ref_campaign_female_note') === 'msg_ref_campaign_female_note'
-				? '\n\n🌸 <b>Special Campaign:</b> You earn <b>500 🪙</b> for inviting another woman, and <b>100 🪙</b> for inviting a man!'
+				? `\n\n🌸 <b>Special Campaign:</b> You earn <b>${coinRule('referral_women')} 🪙</b> for inviting another woman, and <b>${coinRule('referral')} 🪙</b> for inviting a man!`
 				: t(lang, 'msg_ref_campaign_female_note');
 		txt += campaignNote;
 	} else {
 		const campaignNote =
 			t(lang, 'msg_ref_campaign_normal_note') === 'msg_ref_campaign_normal_note'
-				? '\n\n🎁 <b>Campaign Bonus:</b> Earn <b>100 🪙</b> for every friend you invite!'
+				? `\n\n🎁 <b>Campaign Bonus:</b> Earn <b>${coinRule('referral')} 🪙</b> for every friend you invite!`
 				: t(lang, 'msg_ref_campaign_normal_note');
 		txt += campaignNote;
 	}

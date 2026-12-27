@@ -47,7 +47,7 @@
 	"ob_gender_warn": "<b>Adım 4/5 — Cinsiyetiniz</b>\n\nCinsiyetinizi seçin. Bunu başkalarının sizi bulmasına yardımcı olmak için kullanırız:",
 	"menu_ob_pref_text": "<b>Adım 5/5 — Eşleşme Tercihi:</b>\n\nKiminle tanışmak istersiniz?",
 	"ob_complete_title": "🎉 <b>Kurulum Tamamlandı!</b>\n<b>{bonus} 🪙</b> kazandınız!",
-	"ob_skipped": "⏭ <b>Kurulum Atlandı.</b>\nVarsayılan anonim ayarlar kullanılıyor. 50 🪙 bonusunuzu kazanmak için profilinizi istediğiniz zaman tamamlayabilirsiniz!",
+	"ob_skipped": "⏭ <b>Kurulum Atlandı.</b>\nVarsayılan anonim ayarlar kullanılıyor. {coin_profile} 🪙 bonusunuzu kazanmak için profilinizi istediğiniz zaman tamamlayabilirsiniz!",
 	"btn_skip_nick": "👤 Anonim Kal",
 	"btn_enable_nsfw": "🔞 NSFW'yi Etkinleştir",
 	"btn_stay_sfw": "🟢 Sadece SFW Kalsın",

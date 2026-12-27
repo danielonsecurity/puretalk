@@ -15,6 +15,8 @@ import { sendMessageHTML, tg, answerCallback, sendMenuOrEdit } from '../../../li
 import { t } from '../../../config/locales.js';
 import { compactDisplayName } from '../../../core/user.js';
 import { createDeck } from '../../../games/helpers.js';
+import { pay } from '../../../core/wallet.js';
+import { setBalance } from '../../../lib/db.js';
 
 export async function handleBlackjackCallbacks(context) {
 	const { env, user, data, chatId, token, msgId, cb } = context;
@@ -86,10 +88,8 @@ async function playBlackjackInit(env, userUuid, user, token, msgId) {
 		return sendMessageHTML(userUuid, alertText, token);
 	}
 
-	user.wallet.coins -= scaledCost;
-	await logTransaction(env, userUuid, -scaledCost, 'blackjack_wager');
+	if (!(await pay(env, user, scaledCost, 'blackjack_wager'))) return sendMessageHTML(userUuid, t(user.profile?.botLang || 'en', 'err_low_coins', { amount: scaledCost }), token);
 	await saveUser(env, userUuid, user);
-	await trackEconomy(env, scaledCost, 'sink');
 	await trackEconomy(env, scaledCost, 'econ_spend_arcade_total');
 
 	await updateDailyNetLoss(env.DB, userUuid, scaledCost);
@@ -267,7 +267,7 @@ async function resolveBlackjack(env, userUuid, user, state, token, msgId, natura
 	if (prize > 0) {
 		const freshUser = await getUser(env, userUuid);
 		if (freshUser) {
-			user.wallet.coins = freshUser.wallet.coins;
+			setBalance(user, freshUser.wallet.coins);
 		}
 
 		user.wallet.coins += prize;

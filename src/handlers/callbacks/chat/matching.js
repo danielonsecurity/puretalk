@@ -47,10 +47,10 @@ export async function handleMatchingCallbacks(context) {
 	}
 
 	if (data === 'start_1v1') {
-		const { TARGETED_MATCH_COST } = await import('../../../config/constants.js');
+		const filterPrice = (await import('../../../core/coin-rules.js')).coinRule('match_filter');
 
 		const isPremium = user.wallet?.isPremium || false;
-		const cost = isPremium ? Math.floor(TARGETED_MATCH_COST / 2) : TARGETED_MATCH_COST;
+		const cost = isPremium ? Math.floor(filterPrice / 2) : filterPrice;
 		const filterCost = `${cost} 🪙` + (isPremium ? ' (50% Off! 🌟)' : '');
 
 		const gendersStr = user.profile.genderPref?.length
@@ -99,10 +99,10 @@ export async function handleMatchingCallbacks(context) {
 		}
 
 		if (data === 'search_filtered') {
-			const { TARGETED_MATCH_COST } = await import('../../../config/constants.js');
+			const filterPrice = (await import('../../../core/coin-rules.js')).coinRule('match_filter');
 
 			const isPremium = user.wallet?.isPremium || false;
-			const cost = isPremium ? Math.floor(TARGETED_MATCH_COST / 2) : TARGETED_MATCH_COST;
+			const cost = isPremium ? Math.floor(filterPrice / 2) : filterPrice;
 
 			if (user.wallet.coins < cost) {
 				return answerCallback(cb.id, token, t(lang, 'err_low_coins', { amount: cost }), true);
@@ -110,7 +110,6 @@ export async function handleMatchingCallbacks(context) {
 
 			user.wallet.coins -= cost;
 			await trackEconomy(env, cost, 'econ_spend_targeted_match');
-			await trackEconomy(env, cost, 'sink');
 			await logTransaction(env, chatId, -cost, isPremium ? 'premium_targeted_match_fee' : 'targeted_match_fee');
 
 			user.wallet.oneShotFilter = true;
@@ -163,7 +162,7 @@ export async function handleMatchingCallbacks(context) {
 					await sendMatchedCard(partnerId, pData, user, token, ice);
 					return;
 				} else {
-					console.log(`[RACE DETECTED] Match between ${chatId} and ${partnerId} failed verification.`);
+					console.log('[MATCH] a match failed verification');
 
 					user.state = 'searching';
 					user.partnerId = null;

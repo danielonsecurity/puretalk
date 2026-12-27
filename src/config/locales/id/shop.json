@@ -94,7 +94,7 @@
 	"rate_already_done": "{icon_check} <b>Penilaian selesai!</b>\n\nKamu masih bisa mengelola pengguna ini di bawah:",
 	"rate_already_done_ext": "✅ <b>Kesan Disimpan</b>\nKamu sudah menilai pengguna ini hari ini. Kamu bisa memperbarui penilaianmu besok jika pendapatmu berubah.",
 	"rate_text": "⭐ <b>Beri nilai pasanganmu</b>\nBagaimana obrolannya?",
-	"rate_text_ext": "Bagaimana obrolan Anda? Penilaian Anda membantu menghitung Trust Score pengguna.\n\n🎁 <b>Anda akan mendapatkan +3 🪙</b> dengan mengirimkan penilaian Anda!",
+	"rate_text_ext": "Bagaimana obrolan Anda? Penilaian Anda membantu menghitung Trust Score pengguna.\n\n🎁 <b>Anda akan mendapatkan +{coin_rating} 🪙</b> dengan mengirimkan penilaian Anda!",
 	"shop_boost_ghost_desc": "Sembunyikan profilmu di obrolan grup selama 24 jam",
 	"shop_boost_ghost_name": "👻 Mode Hantu",
 	"shop_boost_priority_desc": "Lewati antrean dan dapatkan pasangan sebelum orang lain.",

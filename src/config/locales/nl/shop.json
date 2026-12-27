@@ -94,7 +94,7 @@
 	"rate_already_done": "{icon_check} <b>Beoordeling voltooid!</b>\n\nJe kunt deze gebruiker hieronder nog steeds beheren:",
 	"rate_already_done_ext": "✅ <b>Indruk Opgeslagen</b>\nJe hebt deze gebruiker vandaag al beoordeeld. Je kunt je beoordeling morgen bijwerken als je mening verandert.",
 	"rate_text": "⭐ <b>Beoordeel je partner</b>\nHoe was het gesprek?",
-	"rate_text_ext": "Hoe was je gesprek? Jouw beoordeling helpt bij het berekenen van de Trust Score van de gebruiker.\n\n🎁 <b>Je verdient +3 🪙</b> voor het indienen van je beoordeling!",
+	"rate_text_ext": "Hoe was je gesprek? Jouw beoordeling helpt bij het berekenen van de Trust Score van de gebruiker.\n\n🎁 <b>Je verdient +{coin_rating} 🪙</b> voor het indienen van je beoordeling!",
 	"shop_boost_ghost_desc": "Verberg je profiel in groepschats voor 24 uur",
 	"shop_boost_ghost_name": "👻 Spookmodus",
 	"shop_boost_priority_desc": "Sla de rij over en match sneller dan de rest.",

@@ -78,7 +78,7 @@
 	"rate_already_done": "{icon_check} <b>Valutazione completata!</b>\n\nPuoi ancora gestire questo utente qui sotto:",
 	"rate_already_done_ext": "✅ <b>Impressione Salvata</b>\nHai già valutato questo utente oggi. Puoi aggiornare la valutazione domani se cambi idea.",
 	"rate_text": "⭐ <b>Valuta il tuo partner</b>\nCom'è andata la chat?",
-	"rate_text_ext": "Com'è andata la conversazione? La tua valutazione aiuta a calcolare il Trust Score dell'utente.\n\n🎁 <b>Guadagnerai +3 🪙</b> inviando la tua valutazione!",
+	"rate_text_ext": "Com'è andata la conversazione? La tua valutazione aiuta a calcolare il Trust Score dell'utente.\n\n🎁 <b>Guadagnerai +{coin_rating} 🪙</b> inviando la tua valutazione!",
 	"shop_boost_ghost_desc": "Nascondi il tuo profilo nelle chat di gruppo per 24 ore",
 	"shop_boost_ghost_name": "👻 Modalità fantasma",
 	"shop_boost_priority_desc": "Salta la fila e trova un match prima degli altri.",

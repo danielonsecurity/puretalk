@@ -634,15 +634,16 @@ export async function featureEvent(env, user, id, token = env.BOT_TOKEN, now = D
 	if (ev.hostId !== user.id) return fail('host_only', t(lang, 'ev_err_host_only'));
 	if (ev.isPrivate) return fail('private', t(lang, 'ev_err_feature_private'));
 	if (ev.featured) return fail('done', t(lang, 'ev_err_featured_already'));
-	const { FEATURE_EVENT_PRICE } = await import('./shop.js');
+	const { coinRule } = await import('./coin-rules.js');
+	const price = coinRule('feature_event');
 	const { debit, sync } = await import('./wallet.js');
 	const claim = await env.DB.prepare('UPDATE events SET featured = 1 WHERE id = ? AND featured = 0').bind(ev.id).run();
 	if (!claim.meta?.changes) return fail('done', t(lang, 'ev_err_featured_already'));
-	if ((await debit(env, user.id, FEATURE_EVENT_PRICE, 'shop_feature_event', ev.id)) === null) {
+	if ((await debit(env, user.id, price, 'shop_feature_event', ev.id)) === null) {
 		await env.DB.prepare('UPDATE events SET featured = 0 WHERE id = ?').bind(ev.id).run();
-		return fail('coins', t(lang, 'err_low_coins', { amount: FEATURE_EVENT_PRICE }));
+		return fail('coins', t(lang, 'err_low_coins', { amount: price }));
 	}
-	await trackEconomy(env, FEATURE_EVENT_PRICE, 'sink').catch(() => {});
+	await trackEconomy(env, price, 'sink').catch(() => {});
 	await sync(env, user);
 	await announceFeatured(env, { ...ev, featured: true }, token).catch((e) => console.error('[EVENT-FEATURE]', e));
 	return { ok: true };

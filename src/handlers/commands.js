@@ -10,6 +10,8 @@ import { handleChatControl, handleGroupPayload } from './message.js';
 import { t } from '../config/locales.js';
 import { esc, chunkArray } from '../lib/utils.js';
 import { SUPPORTED_LANGUAGES } from '../config/geo.js';
+import { coinRule } from '../core/coin-rules.js';
+import { isClubOwner } from '../core/clubs.js';
 
 export async function handleCommands(msg, user, env, ctx) {
 	const chatId = msg.chat.id.toString();
@@ -189,7 +191,7 @@ export async function handleCommands(msg, user, env, ctx) {
 			const txt =
 				t(detectedLang, 'ob_chest_prompt') === 'ob_chest_prompt'
 					? `🎁 <b>Welcome Starter Gift!</b>\n\n` +
-						`You have received a locked starter chest containing a welcome bonus of <b>100 🪙 PureCoins</b>!\n\n` +
+						`You have received a locked starter chest containing a welcome bonus of <b>${coinRule('welcome')} 🪙 PureCoins</b>!\n\n` +
 						`Tap below to open your chest and unlock your profile!`
 					: t(detectedLang, 'ob_chest_prompt');
 

@@ -120,8 +120,9 @@ describe('node server', () => {
 	});
 
 	it('ignores a client-supplied CF-Connecting-IP', async () => {
-		// Guest sign-ups are rate limited per IP; a spoofed header must not dodge that.
-		const ips = new Set();
+		// Guest sign-ups are counted per address; a made-up header must not get around that.
+		const counted = async () => (await env.DB.prepare("SELECT COUNT(*) n FROM rate_counts WHERE key LIKE 'guest-ip:%'").first()).n;
+		const before = await counted();
 		for (let i = 0; i < 3; i++) {
 			await fetch(`${base}/api/auth/guest`, {
 				method: 'POST',
@@ -129,9 +130,6 @@ describe('node server', () => {
 				body: JSON.stringify({ age: 25 }),
 			});
 		}
-		const { results } = await env.DB.prepare('SELECT DISTINCT ip_address AS ip FROM user_sessions').all().catch(() => ({ results: [] }));
-		expect(results.length).toBeGreaterThan(0);
-		for (const r of results) ips.add(r.ip);
-		expect([...ips].some((ip) => ip?.startsWith('6.6.6.'))).toBe(false);
+		expect((await counted()) - before).toBeLessThan(2); // three made-up senders would be three
 	});
 });

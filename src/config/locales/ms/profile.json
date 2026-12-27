@@ -47,7 +47,7 @@
 	"ob_gender_warn": "<b>Langkah 4/5 — Jantina Anda</b>\n\nPilih jantina anda. Kami menggunakan ini untuk membantu orang lain mencari anda:",
 	"menu_ob_pref_text": "<b>Langkah 5/5 — Keutamaan Padanan:</b>\n\nSiapa yang anda ingin temui?",
 	"ob_complete_title": "🎉 <b>Persediaan Selesai!</b>\nAnda menerima <b>{bonus} 🪙</b>!",
-	"ob_skipped": "⏭ <b>Persediaan Awal Dilangkau.</b>\nMenggunakan tetapan tanpa nama lalai. Anda boleh melengkapkan profil anda pada bila-bila masa untuk mendapatkan bonus 50 🪙 anda!",
+	"ob_skipped": "⏭ <b>Persediaan Awal Dilangkau.</b>\nMenggunakan tetapan tanpa nama lalai. Anda boleh melengkapkan profil anda pada bila-bila masa untuk mendapatkan bonus {coin_profile} 🪙 anda!",
 	"btn_skip_nick": "👤 Kekal Tanpa Nama",
 	"btn_enable_nsfw": "🔞 Aktifkan NSFW",
 	"btn_stay_sfw": "🟢 Kekal SFW Sahaja",

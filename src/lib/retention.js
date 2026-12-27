@@ -9,6 +9,7 @@
 //   bot_private_chats             48 h   after a bot was last spoken to in that 1-on-1
 //   cooldowns, user_sessions      when expired
 //   blurred circles (kv_store)    48 h    (video ids of circles re-sent blurred to Telegram)
+//   user_transactions             90 d    (who a coin went to or came from: 30 d)
 //   fed_msg_map                   when the visit ends
 //   fed_outbox                    10 min  (messages another server hasn't taken yet)
 //   fed_seen                      when expired (10 min to 1 h)
@@ -80,6 +81,10 @@ export async function purgeEphemeral(env, now = Date.now()) {
 	// Which pair a bot's 1-on-1 id stands for (platform/bots/private.js).
 	out.bot_private_chats = await run(env, 'DELETE FROM bot_private_chats WHERE last_at < ?', now - 2 * 24 * 3600 * 1000);
 	out.coin_requests = await run(env, "UPDATE coin_requests SET status = 'expired' WHERE status = 'pending' AND created_at < ?", now - 10 * 60 * 1000);
+	const day = 24 * 3600 * 1000;
+	await (await import('./db/economy.js')).ensureEconTables(env.DB);
+	await run(env, `UPDATE user_transactions SET target_id = NULL WHERE rowid IN (SELECT rowid FROM user_transactions WHERE created_at < ? AND target_id IS NOT NULL LIMIT ${BATCH})`, now - 30 * day);
+	out.user_transactions = await run(env, `DELETE FROM user_transactions WHERE rowid IN (SELECT rowid FROM user_transactions WHERE created_at < ? LIMIT ${BATCH})`, now - 90 * day);
 	out.user_sessions = await run(env, 'DELETE FROM user_sessions WHERE expires_at < ?', now);
 	out.mirror_map = await run(env, `DELETE FROM mirror_map WHERE rowid IN (SELECT rowid FROM mirror_map WHERE created_at < ? LIMIT ${BATCH})`, cut);
 	out.fed_msg_map = await run(env, 'DELETE FROM fed_msg_map WHERE user_id NOT IN (SELECT user_id FROM fed_visits)');

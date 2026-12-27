@@ -5,6 +5,7 @@ import { t } from '../../config/locales.js';
 import { esc } from '../../lib/utils.js';
 import { migrateUser, saveUser } from '../../core/user.js';
 import { startLink } from '../../lib/links.js';
+import { coinRule } from '../../core/coin-rules.js';
 
 export async function handleCommsAdmin(cmd, args, chatId, env, token, user) {
 	const allUsersRows = await env.DB.prepare('SELECT id FROM users').all();
@@ -132,17 +133,17 @@ export async function handleCommsAdmin(cmd, args, chatId, env, token, user) {
 									`PureTalk aims to be the safest anonymous space on Telegram. We actively moderate our rooms and enforce strict permanent bans on anyone engaging in harassment or bad behavior.\n\n` +
 									`We know that women trust women more. To help us balance our community and fix our gender gap, we are launching an exclusive referral campaign just for you:\n\n` +
 									`🎁 <b>Your Referral Rewards:</b>\n` +
-									`• Invite a <b>Woman</b> ➡️ Earn <b>500 🪙 PureCoins</b>!\n` +
-									`• Invite a <b>Man</b> ➡️ Earn <b>100 🪙 PureCoins</b>!\n\n` +
+									`• Invite a <b>Woman</b> ➡️ Earn <b>${coinRule('referral_women')} 🪙 PureCoins</b>!\n` +
+									`• Invite a <b>Man</b> ➡️ Earn <b>${coinRule('referral')} 🪙 PureCoins</b>!\n\n` +
 									`Tap to copy your personalized link below and share it with your friends:\n` +
 									`<code>${link}</code>\n\n` +
 									`<i>Thank you for helping us make PureTalk a better, safer space for everyone!</i>`;
 							} else {
 								message =
-									`📢 <b>PureTalk Referral Campaign: Earn 100 🪙 per Invite!</b>\n\n` +
+									`📢 <b>PureTalk Referral Campaign: Earn ${coinRule('referral')} 🪙 per Invite!</b>\n\n` +
 									`Want to earn some quick coins for Poker, Blackjack, or custom profile badges? We are launching a massive referral campaign!\n\n` +
 									`🎁 <b>Your Referral Reward:</b>\n` +
-									`• For <b>every</b> new user you bring into the bot, you will receive a flat reward of <b>100 🪙 PureCoins</b> credited instantly to your wallet when they finish onboarding!\n\n` +
+									`• For <b>every</b> new user you bring into the bot, you will receive a flat reward of <b>${coinRule('referral')} 🪙 PureCoins</b> credited instantly to your wallet when they finish onboarding!\n\n` +
 									`Tap to copy your personalized link below and share it with your groups, channels, or friends:\n` +
 									`<code>${link}</code>\n\n` +
 									`<i>Start inviting now and climb the leaderboards!</i>`;
@@ -218,7 +219,6 @@ export async function handleCommsAdmin(cmd, args, chatId, env, token, user) {
 			// 2. Log the total financial faucets in the economy
 			const totalFaucet = amount * totalTargets;
 			await trackEconomy(env, totalFaucet, 'econ_gen_grant');
-			await trackEconomy(env, totalFaucet, 'faucet');
 
 			const { chunkArray, sleep } = await import('../../lib/utils.js');
 			const { logTransaction } = await import('../../lib/db.js');

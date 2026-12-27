@@ -9,8 +9,11 @@ export { FederationRelay } from './objects/FederationRelay.js';
 
 import { processUpdate, runScheduledSequencer } from './handlers/update.js';
 import { ensureInstanceSettings, nsfwAllowed } from './config/instance.js';
+import { quietConsole } from './lib/log.js';
 import { setFederationLinkProxy } from './platform/federation/home.js';
 import { RELAY_PATH, authorizeRelay, handleRelayed } from './platform/federation/relay.js';
+
+quietConsole();
 
 // Visiting another server: a request can't hold a WebSocket, so the visitor's
 // own UserHub Durable Object holds the link to the host (objects/UserHub.js).

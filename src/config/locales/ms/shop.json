@@ -94,7 +94,7 @@
 	"rate_already_done": "{icon_check} <b>Penilaian selesai!</b>\n\nAnda masih boleh mengurus pengguna ini di bawah:",
 	"rate_already_done_ext": "✅ <b>Tanggapan Disimpan</b>\nAnda sudah menilai pengguna ini hari ini. Anda boleh mengemas kini penilaian esok jika pendapat anda berubah.",
 	"rate_text": "⭐ <b>Nilaikan pasangan anda</b>\nBagaimana perbualan tadi?",
-	"rate_text_ext": "Bagaimanakah perbualan anda? Penilaian anda membantu mengira Skor Kepercayaan (Trust Score) pengguna.\n\n🎁 <b>Anda akan mendapat +3 🪙</b> kerana menghantar penilaian anda!",
+	"rate_text_ext": "Bagaimanakah perbualan anda? Penilaian anda membantu mengira Skor Kepercayaan (Trust Score) pengguna.\n\n🎁 <b>Anda akan mendapat +{coin_rating} 🪙</b> kerana menghantar penilaian anda!",
 	"shop_boost_ghost_desc": "Sembunyikan profil anda dalam sembang kumpulan selama 24 jam",
 	"shop_boost_ghost_name": "👻 Mod Hantu",
 	"shop_boost_priority_desc": "Langkau barisan dan dapatkan padanan sebelum orang lain.",

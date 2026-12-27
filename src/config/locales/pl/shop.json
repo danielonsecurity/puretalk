@@ -78,7 +78,7 @@
 	"rate_already_done": "{icon_check} <b>Ocena wystawiona!</b>\n\nWciąż możesz zarządzać tym użytkownikiem poniżej:",
 	"rate_already_done_ext": "✅ <b>Opinia Zapisana</b>\nJuż oceniłeś tego użytkownika dzisiaj. Możesz zaktualizować ocenę jutro, jeśli zmienisz zdanie.",
 	"rate_text": "⭐ <b>Oceń partnera</b>\nJak minęła rozmowa?",
-	"rate_text_ext": "Jak przebiegła Twoja rozmowa? Twoja ocena pomaga obliczyć wskaźnik zaufania (Trust Score) użytkownika.\n\n🎁 <b>Zdobędziesz +3 🪙</b> za przesłanie swojej oceny!",
+	"rate_text_ext": "Jak przebiegła Twoja rozmowa? Twoja ocena pomaga obliczyć wskaźnik zaufania (Trust Score) użytkownika.\n\n🎁 <b>Zdobędziesz +{coin_rating} 🪙</b> za przesłanie swojej oceny!",
 	"shop_boost_ghost_desc": "Ukryj swój profil w czatach grupowych na 24 godziny",
 	"shop_boost_ghost_name": "👻 Tryb Ducha",
 	"shop_boost_priority_desc": "Omiń kolejkę i dopasuj się przed innymi.",

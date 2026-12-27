@@ -379,7 +379,7 @@ export async function sendEventCard(env, chatId, user, id, token, msgId = null) 
 		buttons.push([{ text: t(lang, v.youGoing ? 'btn_ev_not_going' : 'btn_ev_going'), callback_data: `ev_rsvp_${ev.id}` }]);
 	if (v.isHost && ['scheduled', 'live'].includes(ev.status)) {
 		const row = [];
-		if (!v.featured && !v.isPrivate) row.push({ text: t(lang, 'btn_ev_feature', { price: (await import('../../core/shop.js')).FEATURE_EVENT_PRICE }), callback_data: `ev_feat_${ev.id}` });
+		if (!v.featured && !v.isPrivate) row.push({ text: t(lang, 'btn_ev_feature', { price: (await import('../../core/coin-rules.js')).coinRule('feature_event') }), callback_data: `ev_feat_${ev.id}` });
 		if (v.prizeStatus !== 'given') row.push({ text: t(lang, v.prize ? 'btn_ev_prize_more' : 'btn_ev_prize_add'), callback_data: `ev_prize_${ev.id}` });
 		if (row.length) buttons.push(row);
 	}

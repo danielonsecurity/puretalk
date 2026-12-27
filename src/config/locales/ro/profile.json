@@ -47,7 +47,7 @@
 	"ob_gender_warn": "<b>Pasul 4/5 — Genul Tău</b>\n\nSelectează genul tău. Folosim acest lucru pentru a-i ajuta pe ceilalți să te găsească:",
 	"menu_ob_pref_text": "<b>Pasul 5/5 — Preferință de Match:</b>\n\nPe cine ai dori să întâlnești?",
 	"ob_complete_title": "🎉 <b>Configurare Finalizată!</b>\nAi primit <b>{bonus} 🪙</b>!",
-	"ob_skipped": "⏭ <b>Configurare Omită.</b>\nSe folosesc setările anonime implicite. Poți să-ți completezi profilul oricând pentru a câștiga bonusul de 50 🪙!",
+	"ob_skipped": "⏭ <b>Configurare Omită.</b>\nSe folosesc setările anonime implicite. Poți să-ți completezi profilul oricând pentru a câștiga bonusul de {coin_profile} 🪙!",
 	"btn_skip_nick": "👤 Rămâi Anonim",
 	"btn_enable_nsfw": "🔞 Activează NSFW",
 	"btn_stay_sfw": "🟢 Rămâi doar pe SFW",

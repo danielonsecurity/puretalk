@@ -216,10 +216,10 @@ export async function alertCandidates(env, searcherId, searcher, now = Date.now(
 		const cand = await getUser(env, row.id);
 		if (!cand || searcher.lastPartner === row.id) continue;
 		if (!!searcher.profile.nsfwEnabled !== !!cand.profile.nsfwEnabled) continue;
-		if (searcher.wallet?.oneShotFilter || searcher.wallet?.one_shot_filter) {
+		if (searcher.wallet?.oneShotFilter) {
 			if (!prefMatches(searcher.profile.genderPref, cand.profile?.gender) || !ageInRange(cand.profile?.age, searcher.profile.ageMin, searcher.profile.ageMax)) continue;
 		}
-		if (cand.wallet?.one_shot_filter) {
+		if (cand.wallet?.oneShotFilter) {
 			if (!prefMatches(cand.profile?.genderPref, searcher.profile.gender) || !ageInRange(searcher.profile.age, cand.profile?.ageMin, cand.profile?.ageMax)) continue;
 		}
 		let score = parseFloat(calculateTrustScore(cand)) || 0;

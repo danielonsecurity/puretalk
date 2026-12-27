@@ -47,7 +47,7 @@
 	"ob_gender_warn": "<b>Schritt 4/5 — Dein Geschlecht</b>\n\nWähle dein Geschlecht. Wir nutzen dies, damit andere dich finden können:",
 	"menu_ob_pref_text": "<b>Schritt 5/5 — Match-Präferenz:</b>\n\nWen möchtest du treffen?",
 	"ob_complete_title": "🎉 <b>Setup abgeschlossen!</b>\nDu hast <b>{bonus} 🪙</b> erhalten!",
-	"ob_skipped": "⏭ <b>Onboarding übersprungen.</b>\nStandardmäßige anonyme Einstellungen werden verwendet. Du kannst dein Profil jederzeit vervollständigen, um den 50 🪙 Bonus zu erhalten!",
+	"ob_skipped": "⏭ <b>Onboarding übersprungen.</b>\nStandardmäßige anonyme Einstellungen werden verwendet. Du kannst dein Profil jederzeit vervollständigen, um den {coin_profile} 🪙 Bonus zu erhalten!",
 	"btn_skip_nick": "👤 Anonym bleiben",
 	"btn_enable_nsfw": "🔞 NSFW aktivieren",
 	"btn_stay_sfw": "🟢 Nur SFW bleiben",

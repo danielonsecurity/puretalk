@@ -6,18 +6,12 @@ import { hashPassword, verifyPassword, verifyTelegramHash, verifyGoogleIdToken }
 import { mediaPublicUrl, createUploadUrl, MAX_UPLOAD_BYTES } from '../../platform/storage.js';
 import { getCorsHeaders, getSessionUser } from './permissions.js';
 import { esc } from '../../lib/utils.js';
+import { countUp, sender } from '../../lib/limits.js';
+import { hashCode } from '../../config/signups.js';
 
 export async function handleGuestAuth(request, env) {
-	const ip = request.headers.get('CF-Connecting-IP') || '127.0.0.1';
-	const tenMinutesAgo = Date.now() - 10 * 60 * 1000;
-
-	const countRow = await env.DB.prepare('SELECT COUNT(*) as count FROM user_sessions WHERE ip_address = ? AND last_active > ?')
-		.bind(ip, tenMinutesAgo)
-		.first();
-
-	const guestCount = countRow ? countRow.count : 0;
-
-	if (guestCount >= 30 && ip !== '127.0.0.1') {
+	const who = sender(request.headers.get('CF-Connecting-IP'));
+	if (who && !(await countUp(env, `guest-ip:${await hashCode(who)}`, 30, 10 * 60 * 1000))) {
 		return new Response(
 			JSON.stringify({
 				error: 'Too Many Requests',
@@ -41,7 +35,7 @@ export async function handleGuestAuth(request, env) {
 	user.id = userId;
 	user.account_status = 'guest';
 	user.wallet.coins = 0;
-	user.wallet.welcome_claimed = false;
+	user.wallet.welcomeClaimed = false;
 
 	// 🎯 FIXED: Mark guest onboarding as complete immediately inside DB
 	user.profile.setupCompleted = true;
@@ -69,8 +63,8 @@ export async function handleGuestAuth(request, env) {
 	await saveUser(env, userId, user);
 
 	const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-	await env.DB.prepare('INSERT INTO user_sessions (session_id, user_id, expires_at, ip_address, user_agent) VALUES (?, ?, ?, ?, ?)')
-		.bind(sessionId, userId, expiresAt, ip, request.headers.get('User-Agent') || 'unknown')
+	await env.DB.prepare('INSERT INTO user_sessions (session_id, user_id, expires_at) VALUES (?, ?, ?)')
+		.bind(sessionId, userId, expiresAt)
 		.run();
 
 	return new Response(
@@ -170,10 +164,9 @@ export async function handleRegister(request, env) {
 
 		const sessionId = crypto.randomUUID();
 		const sessionExpiresAt = Date.now() + 14 * 24 * 60 * 60 * 1000;
-		const ip = request.headers.get('CF-Connecting-IP') || '127.0.0.1';
 
-		await env.DB.prepare('INSERT INTO user_sessions (session_id, user_id, expires_at, ip_address, user_agent) VALUES (?, ?, ?, ?, ?)')
-			.bind(sessionId, userId, sessionExpiresAt, ip, request.headers.get('User-Agent') || 'unknown')
+		await env.DB.prepare('INSERT INTO user_sessions (session_id, user_id, expires_at) VALUES (?, ?, ?)')
+			.bind(sessionId, userId, sessionExpiresAt)
 			.run();
 
 		return new Response(
@@ -203,10 +196,9 @@ export async function handleRegister(request, env) {
 export async function createSession(env, userId, request) {
 	const sessionId = crypto.randomUUID();
 	const expiresAt = Date.now() + 14 * 24 * 60 * 60 * 1000; // 14 Days
-	const ip = request.headers.get('CF-Connecting-IP') || '127.0.0.1';
 
-	await env.DB.prepare('INSERT INTO user_sessions (session_id, user_id, expires_at, ip_address, user_agent) VALUES (?, ?, ?, ?, ?)')
-		.bind(sessionId, userId, expiresAt, ip, request.headers.get('User-Agent') || 'unknown')
+	await env.DB.prepare('INSERT INTO user_sessions (session_id, user_id, expires_at) VALUES (?, ?, ?)')
+		.bind(sessionId, userId, expiresAt)
 		.run();
 
 	return sessionId;
@@ -500,10 +492,9 @@ async function createSingleSession(env, userId, request) {
 	// 3. Generate a fresh, single session ID
 	const sessionId = crypto.randomUUID();
 	const expiresAt = Date.now() + 14 * 24 * 60 * 60 * 1000; // 14 Days
-	const ip = request.headers.get('CF-Connecting-IP') || '127.0.0.1';
 
-	await env.DB.prepare('INSERT INTO user_sessions (session_id, user_id, expires_at, ip_address, user_agent) VALUES (?, ?, ?, ?, ?)')
-		.bind(sessionId, userId, expiresAt, ip, request.headers.get('User-Agent') || 'unknown')
+	await env.DB.prepare('INSERT INTO user_sessions (session_id, user_id, expires_at) VALUES (?, ?, ?)')
+		.bind(sessionId, userId, expiresAt)
 		.run();
 
 	return sessionId;

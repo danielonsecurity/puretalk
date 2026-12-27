@@ -24,7 +24,7 @@ function parseSafeJson(input) {
 		try {
 			return JSON.parse(cleaned);
 		} catch (e) {
-			console.error('[SAFE-JSON-PARSE-FAIL]', e.message, 'Raw input:', input);
+			console.error('[SAFE-JSON-PARSE-FAIL]');
 			return null;
 		}
 	}

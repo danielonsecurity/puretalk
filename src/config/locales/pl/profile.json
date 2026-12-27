@@ -47,7 +47,7 @@
 	"ob_gender_warn": "<b>Krok 4/5 — Twoja Płeć</b>\n\nWybierz swoją płeć. Używamy tego, aby pomóc innym Cię znaleźć:",
 	"menu_ob_pref_text": "<b>Krok 5/5 — Preferencje dopasowań:</b>\n\nKogo chcesz poznać?",
 	"ob_complete_title": "🎉 <b>Konfiguracja zakończona!</b>\nOtrzymałeś <b>{bonus} 🪙</b>!",
-	"ob_skipped": "⏭ <b>Pominięto konfigurację.</b>\nUżywane są domyślne ustawienia anonimowe. Możesz uzupełnić profil w dowolnym momencie, aby zdobyć bonus 50 🪙!",
+	"ob_skipped": "⏭ <b>Pominięto konfigurację.</b>\nUżywane są domyślne ustawienia anonimowe. Możesz uzupełnić profil w dowolnym momencie, aby zdobyć bonus {coin_profile} 🪙!",
 	"btn_skip_nick": "👤 Pozostań Anonimem",
 	"btn_enable_nsfw": "🔞 Włącz NSFW",
 	"btn_stay_sfw": "🟢 Tylko SFW",

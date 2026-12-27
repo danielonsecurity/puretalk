@@ -141,7 +141,7 @@
     "shop_gifts_text_extended": "🎁 <b>Send a Gift</b>\n\nChoose an item to send to your partner, or gift them PureCoins directly!",
     "btn_gift_coins": "💰 Gift PureCoins (Custom Amount)",
     "rate_already_done_ext": "✅ <b>Impression Saved</b>\nYou've already rated this user today. You can update your rating again tomorrow if your opinion changes.",
-    "rate_text_ext": "How was your conversation? Your rating helps calculate the user's Trust Score.\n\n🎁 <b>You will earn +3 🪙</b> for submitting your rating!",
+    "rate_text_ext": "How was your conversation? Your rating helps calculate the user's Trust Score.\n\n🎁 <b>You will earn +{coin_rating} 🪙</b> for submitting your rating!",
     "msg_rating_reward_granted": "✅ <b>Rating Submitted!</b>\nYou have been rewarded <b>+{reward} 🪙</b>.\nNew balance: <b>{balance} 🪙</b>",
     "btn_main_menu": "🏠 Main Menu",
     "err_invalid_gift_amount": "❌ <b>Invalid Amount:</b> Please enter a positive number.",

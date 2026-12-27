@@ -94,7 +94,7 @@
 	"rate_already_done": "{icon_check} <b>評価完了！</b>\n\n以下のボタンからユーザーを管理できます：",
 	"rate_already_done_ext": "✅ <b>評価を保存しました</b>\nこのユーザーへの今日の評価は既に完了しています。気が変わった場合は明日また更新できます。",
 	"rate_text": "⭐ <b>パートナーを評価</b>\nチャットはどうでしたか？",
-	"rate_text_ext": "会話はどうでしたか？あなたの評価はユーザーのトラストスコア（Trust Score）を計算するために役立ちます。\n\n🎁 評価を送信すると<b>+3 🪙 獲得できます</b>！",
+	"rate_text_ext": "会話はどうでしたか？あなたの評価はユーザーのトラストスコア（Trust Score）を計算するために役立ちます。\n\n🎁 評価を送信すると<b>+{coin_rating} 🪙 獲得できます</b>！",
 	"shop_boost_ghost_desc": "グループチャットでプロフィールを24時間非表示にします",
 	"shop_boost_ghost_name": "👻 ゴーストモード",
 	"shop_boost_priority_desc": "待ち時間をスキップして、誰よりも早くマッチングします。",

@@ -94,7 +94,7 @@
 	"rate_already_done": "{icon_check} <b>评价完成！</b>\n\n你仍可以在下方管理该用户：",
 	"rate_already_done_ext": "✅ <b>评价已保存</b>\n你今天已经评价过该用户了。如果改变主意，明天可以更新评价。",
 	"rate_text": "⭐ <b>评价你的伙伴</b>\n聊得怎么样？",
-	"rate_text_ext": "您的聊天体验如何？您的评分将有助于计算用户的信任分 (Trust Score)。\n\n🎁 提交评分后，<b>您将获得 +3 🪙</b>！",
+	"rate_text_ext": "您的聊天体验如何？您的评分将有助于计算用户的信任分 (Trust Score)。\n\n🎁 提交评分后，<b>您将获得 +{coin_rating} 🪙</b>！",
 	"shop_boost_ghost_desc": "在群聊中隐藏你的个人资料 24 小时",
 	"shop_boost_ghost_name": "👻 隐身模式",
 	"shop_boost_priority_desc": "无需排队，比其他人更快匹配。",

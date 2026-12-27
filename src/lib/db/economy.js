@@ -49,7 +49,7 @@ export async function trackEconomy(env, amount, type = 'faucet') {
 
 let econTablesInitialized = false;
 
-async function ensureEconTables(db) {
+export async function ensureEconTables(db) {
 	if (econTablesInitialized) return;
 	try {
 		await db
@@ -59,11 +59,14 @@ async function ensureEconTables(db) {
 				user_id TEXT,
 				amount INTEGER,
 				type TEXT,
+				target_id TEXT,
 				created_at INTEGER
 			)
 		`,
 			)
 			.run();
+		// Tables made by an older version lack it, and then nothing was noted.
+		await db.prepare('ALTER TABLE user_transactions ADD COLUMN target_id TEXT').run().catch(() => {});
 		econTablesInitialized = true;
 	} catch (e) {
 		console.error('[ECON-TABLE-INIT-FAIL]', e);

@@ -78,7 +78,7 @@
 	"rate_already_done": "{icon_check} <b>Avaliação concluída!</b>\n\nAinda pode gerir este utilizador abaixo:",
 	"rate_already_done_ext": "✅ <b>Impressão Gravada</b>\nJá avaliou este utilizador hoje. Pode atualizar a avaliação amanhã se mudar de opinião.",
 	"rate_text": "⭐ <b>Avalie o seu parceiro</b>\nComo foi a conversa?",
-	"rate_text_ext": "Como foi a sua conversa? A sua avaliação ajuda a calcular o Trust Score do usuário.\n\n🎁 <b>Você ganhará +3 🪙</b> por enviar a sua avaliação!",
+	"rate_text_ext": "Como foi a sua conversa? A sua avaliação ajuda a calcular o Trust Score do usuário.\n\n🎁 <b>Você ganhará +{coin_rating} 🪙</b> por enviar a sua avaliação!",
 	"shop_boost_ghost_desc": "Oculte seu perfil em chats em grupo por 24 horas",
 	"shop_boost_ghost_name": "👻 Modo Fantasma",
 	"shop_boost_priority_desc": "Salte a fila e encontre um par antes de todos.",

@@ -47,7 +47,7 @@
 	"ob_gender_warn": "<b>Stap 4/5 — Je Geslacht</b>\n\nSelecteer je geslacht. We gebruiken dit zodat anderen je kunnen vinden:",
 	"menu_ob_pref_text": "<b>Stap 5/5 — Matchvoorkeur:</b>\n\nWie zou je willen ontmoeten?",
 	"ob_complete_title": "🎉 <b>Setup voltooid!</b>\nJe hebt <b>{bonus} 🪙</b> ontvangen!",
-	"ob_skipped": "⏭ <b>Onboarding overgeslagen.</b>\nStandaard anonieme instellingen worden gebruikt. Je kunt je profiel op elk moment voltooien om je bonus van 50 🪙 te verdienen!",
+	"ob_skipped": "⏭ <b>Onboarding overgeslagen.</b>\nStandaard anonieme instellingen worden gebruikt. Je kunt je profiel op elk moment voltooien om je bonus van {coin_profile} 🪙 te verdienen!",
 	"btn_skip_nick": "👤 Blijf Anoniem",
 	"btn_enable_nsfw": "🔞 NSFW Inschakelen",
 	"btn_stay_sfw": "🟢 Alleen SFW Blijven",

@@ -78,7 +78,7 @@
 	"rate_already_done": "{icon_check} <b>Tapos na ang pag-rate!</b>\n\nMaaari mo pa ring i-manage ang user na ito sa ibaba:",
 	"rate_already_done_ext": "✅ <b>Saved Impression</b>\nNa-rate mo na ang user na ito ngayong araw. Maaari mong i-update ang rating bukas kung magbago ang iyong isip.",
 	"rate_text": "⭐ <b>I-rate ang iyong partner</b>\nKamusta ang chat?",
-	"rate_text_ext": "Kumusta ang iyong pakikipag-usap? Nakakatulong ang iyong rating upang makalkula ang Trust Score ng user.\n\n🎁 <b>Kikita ka ng +3 🪙</b> sa pag-submit ng iyong rating!",
+	"rate_text_ext": "Kumusta ang iyong pakikipag-usap? Nakakatulong ang iyong rating upang makalkula ang Trust Score ng user.\n\n🎁 <b>Kikita ka ng +{coin_rating} 🪙</b> sa pag-submit ng iyong rating!",
 	"shop_boost_ghost_desc": "Itago ang iyong profile sa groupchat sa loob ng 24 oras",
 	"shop_boost_ghost_name": "👻 Ghost mode",
 	"shop_boost_priority_desc": "Laktawan ang pila at mag-match bago ang iba.",

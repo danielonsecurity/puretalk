@@ -78,7 +78,7 @@
 	"rate_already_done": "{icon_check} <b>Évaluation terminée !</b>\n\nVous pouvez toujours gérer cet utilisateur ci-dessous :",
 	"rate_already_done_ext": "✅ <b>Impression enregistrée</b>\nVous avez déjà évalué cet utilisateur aujourd'hui. Vous pourrez mettre à jour votre évaluation demain si votre avis change.",
 	"rate_text": "⭐ <b>Évaluer votre partenaire</b>\nComment était la discussion ?",
-	"rate_text_ext": "Comment s'est passée votre conversation ? Votre évaluation aide à calculer le Trust Score de l'utilisateur.\n\n🎁 <b>Vous gagnerez +3 🪙</b> en soumettant votre évaluation !",
+	"rate_text_ext": "Comment s'est passée votre conversation ? Votre évaluation aide à calculer le Trust Score de l'utilisateur.\n\n🎁 <b>Vous gagnerez +{coin_rating} 🪙</b> en soumettant votre évaluation !",
 	"shop_boost_ghost_desc": "Cache votre profil dans les discussions de groupe pendant 24 heures",
 	"shop_boost_ghost_name": "👻 Mode fantôme",
 	"shop_boost_priority_desc": "Passez devant tout le monde et trouvez un match plus vite.",

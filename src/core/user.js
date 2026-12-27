@@ -1,14 +1,11 @@
 // src/core/user.js
 import {
-	DAILY_BONUS,
-	STREAK_BONUS,
 	STREAK_CAP_DAYS,
 	RATE_LIMIT_MSGS,
 	RATE_LIMIT_WINDOW,
 	DEFAULT_BOUNDARIES,
 	MIN_AGE,
 	MAX_AGE,
-	REFERRAL_REWARD,
 	NICK_ADJ,
 	NICK_NOUN,
 } from '../config/constants.js';
@@ -17,6 +14,7 @@ import { isUserBanned, getUser, saveUser, resolveTID } from '../lib/db.js'; // P
 import { sendMessageHTML } from '../lib/telegram.js';
 import { t } from '../config/locales.js';
 import { nsfwAllowed } from '../config/instance.js';
+import { coinRule } from './coin-rules.js';
 import { esc } from '../lib/utils.js'; // Ensure 'esc' is imported at the top
 
 export { saveUser, getUser } from '../lib/db.js'; // Relational facade exports
@@ -74,9 +72,9 @@ export function freshUser() {
 			isPremium: false,
 			premiumUntil: 0,
 			boostUntil: 0,
-			one_shot_filter: false, // Changed from oneShotFilter to match SQLite column convention
-			welcome_claimed: false,
-			profile_bonus_claimed: false,
+			oneShotFilter: false,
+			welcomeClaimed: false,
+			profileBonusClaimed: false,
 		},
 		stats: {
 			matches: 0,
@@ -369,13 +367,13 @@ export async function applyDailyStreak(env, chatId, user, token) {
 	user.streak.last = today;
 
 	// FIXED: Double daily streaks baseline for Premium users
-	const baseBonus = user.wallet.isPremium ? 20 : 10;
-	const bonus = baseBonus + Math.min(user.streak.count - 1, STREAK_CAP_DAYS) * STREAK_BONUS;
+	const base = coinRule('daily');
+	const bonus = (user.wallet.isPremium ? 2 * base : base) + Math.min(user.streak.count - 1, STREAK_CAP_DAYS) * coinRule('streak');
+	if (!bonus) return saveUser(env, chatId, user);
 	user.wallet.coins += bonus;
 
 	const { trackEconomy } = await import('../lib/db.js');
 	await trackEconomy(env, bonus, 'econ_gen_daily');
-	await trackEconomy(env, bonus, 'faucet');
 	const { logTransaction } = await import('../lib/db.js');
 	await logTransaction(env, chatId, bonus, 'daily_streak_bonus');
 	await saveUser(env, chatId, user);
@@ -393,7 +391,6 @@ export async function processReferral(env, newUserTID, referralCode) {
 	if (u && !u.referredBy) {
 		u.referredBy = inviterTID;
 		await saveUser(env, newUserTID, u); // Relational save
-		console.log(`[REF] Linked new user ${newUserTID} to inviter ${inviterTID}`);
 	}
 }
 
@@ -409,19 +406,19 @@ export async function rewardInviter(env, newUser, token) {
 	if ((await wallet.isBotAccount(env, inviter.id)) || (await wallet.isBotAccount(env, newUser.id))) return; // no rewards for bots
 
 	// 🎯 DYNAMIC REWARD CALCULATION
-	let rewardAmount = 100; // Standard campaign reward (replaces the old 25-coin default)
+	let rewardAmount = coinRule('referral');
 	const isInviterFemale = inviter.profile?.gender === 'w';
 	const isNewUserFemale = newUser.profile?.gender === 'w';
 
 	if (isInviterFemale && isNewUserFemale) {
-		rewardAmount = 500; // Women bringing in women
+		rewardAmount = coinRule('referral_women');
 	}
 
 	inviter.wallet.coins = (inviter.wallet.coins || 0) + rewardAmount;
 	inviter.referrals = (inviter.referrals || 0) + 1;
 
 	const { trackEconomy, logTransaction } = await import('../lib/db.js');
-	await trackEconomy(env, rewardAmount, 'faucet');
+	if (rewardAmount) await trackEconomy(env, rewardAmount, 'faucet');
 	await logTransaction(env, inviterTID, rewardAmount, `referral_reward_${newUser.id}`);
 
 	await saveUser(env, inviterTID, inviter); // Relational save
@@ -433,8 +430,8 @@ export async function rewardInviter(env, newUser, token) {
 	// Notify the inviter dynamically of their exact reward
 	const notifyMsg =
 		isInviterFemale && isNewUserFemale
-			? `🌸 <b>Referral Success!</b> Your friend <b>${esc(myName)}</b> has completed onboarding! Because they are female, you have been awarded the campaign bonus: <b>+500 🪙 PureCoins</b>!`
-			: `🎉 <b>Referral Success!</b> Your friend <b>${esc(myName)}</b> has completed onboarding! You have been awarded: <b>+100 🪙 PureCoins</b>!`;
+			? `🌸 <b>Referral Success!</b> Your friend <b>${esc(myName)}</b> has completed onboarding! Because they are female, you have been awarded the campaign bonus: <b>+${rewardAmount} 🪙 PureCoins</b>!`
+			: `🎉 <b>Referral Success!</b> Your friend <b>${esc(myName)}</b> has completed onboarding! You have been awarded: <b>+${rewardAmount} 🪙 PureCoins</b>!`;
 
 	await sendMessageHTML(inviterTID, notifyMsg, token).catch(() => {});
 
@@ -446,7 +443,7 @@ export async function checkAchievements(env, chatId, user, token) {
 	const lang = user.profile.botLang || 'en';
 	let changed = false;
 	const s = user.stats || {};
-	const { trackEconomy } = await import('../lib/db.js');
+	const { trackEconomy, logTransaction } = await import('../lib/db.js');
 
 	for (const [key, a] of Object.entries(ACHIEVEMENTS)) {
 		if (user.achievements.includes(key)) continue;
@@ -465,6 +462,7 @@ export async function checkAchievements(env, chatId, user, token) {
 			user.achievements.push(key);
 			user.wallet.coins += a.reward;
 			await trackEconomy(env, a.reward, 'faucet');
+			await logTransaction(env, user.id || chatId, a.reward, `achievement_${key}`);
 
 			if (a.unlocksTitle && !user.titles.includes(a.unlocksTitle)) user.titles.push(a.unlocksTitle);
 			changed = true;
@@ -551,8 +549,6 @@ export async function destroyUser(env, chatId) {
 			u.lastActionTs = Date.now(); // 🎯 Save precise deactivation timestamp
 			await saveUser(env, chatId, u);
 
-			console.log(`[SOFT-DELETE] Successfully deactivated user ${chatId}`);
-
 			// Send notification to Admin
 			const adminId = env.ADMIN_ID?.toString();
 			if (adminId) {
@@ -588,20 +584,20 @@ export async function checkProfileBonus(env, chatId, user, token) {
 	const isAnon = user.profile.gender === 'a';
 	const noAge = user.profile.age === '?';
 	const alreadyClaimed = user.wallet.profileBonusClaimed === true;
+	const bonus = coinRule('profile');
 
-	if (!alreadyClaimed && !isAnon && !noAge) {
+	if (bonus && !alreadyClaimed && !isAnon && !noAge) {
 		if (await (await import('./wallet.js')).isBotAccount(env, user.id)) return; // bots get no free coins
-		user.wallet.coins = (user.wallet.coins ?? 0) + 50;
+		user.wallet.coins = (user.wallet.coins ?? 0) + bonus;
 		user.wallet.profileBonusClaimed = true;
 
 		const { logTransaction, trackEconomy } = await import('../lib/db.js');
-		await trackEconomy(env, 50, 'econ_gen_profile_bonus');
-		await trackEconomy(env, 50, 'faucet');
-		await logTransaction(env, chatId, 50, 'profile_bonus');
+		await trackEconomy(env, bonus, 'econ_gen_profile_bonus');
+		await logTransaction(env, chatId, bonus, 'profile_bonus');
 
 		await saveUser(env, chatId, user);
 		const lang = user.profile.botLang || 'en';
-		await sendMessageHTML(chatId, t(lang, 'msg_profile_bonus_unlocked'), token);
+		await sendMessageHTML(chatId, t(lang, 'msg_profile_bonus_unlocked', { bonus }), token);
 		return true;
 	}
 	return false;

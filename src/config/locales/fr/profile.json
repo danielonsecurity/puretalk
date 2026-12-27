@@ -47,7 +47,7 @@
 	"ob_gender_warn": "<b>Étape 4/5 — Ton Genre</b>\n\nSélectionne ton genre. Nous utilisons cela pour aider les autres à te trouver :",
 	"menu_ob_pref_text": "<b>Étape 5/5 — Préférence de Match :</b>\n\nQui aimerais-tu rencontrer ?",
 	"ob_complete_title": "🎉 <b>Configuration terminée !</b>\nTu as reçu <b>{bonus} 🪙</b> !",
-	"ob_skipped": "⏭ <b>Configuration ignorée.</b>\nUtilisation des paramètres anonymes par défaut. Tu peux compléter ton profil à tout moment pour gagner ton bonus de 50 🪙 !",
+	"ob_skipped": "⏭ <b>Configuration ignorée.</b>\nUtilisation des paramètres anonymes par défaut. Tu peux compléter ton profil à tout moment pour gagner ton bonus de {coin_profile} 🪙 !",
 	"btn_skip_nick": "👤 Rester Anonyme",
 	"btn_enable_nsfw": "🔞 Activer le NSFW",
 	"btn_stay_sfw": "🟢 Rester en SFW uniquement",

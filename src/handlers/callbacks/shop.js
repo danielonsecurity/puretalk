@@ -158,24 +158,23 @@ export async function handleShopCallbacks({ env, user, data, chatId, token, msgI
 			// Rated the person who said hi to you as a newcomer: a good rating adds to their karma.
 			await (await import('../../core/greeters.js')).greetRated(env, voterUuid, targetUuid, starVal).catch(() => {});
 
-			const { RATING_REWARD } = await import('../../config/constants.js');
+			const reward = (await import('../../core/coin-rules.js')).coinRule('rating');
 			const botVoter = await (await import('../../core/wallet.js')).isBotAccount(env, user.id);
-			if (!botVoter) user.wallet.coins = (user.wallet.coins || 0) + RATING_REWARD; // bots get no free coins
+			if (!botVoter) user.wallet.coins = (user.wallet.coins || 0) + reward; // bots get no free coins
 			await saveUser(env, chatId, user);
 
 			// RELATING LEDGER: Record reward grant with voter UUID
 			const { logTransaction } = await import('../../lib/db.js');
 			if (!botVoter) {
-				await logTransaction(env, voterUuid, RATING_REWARD, 'rating_reward', targetUuid);
-				await trackEconomy(env, RATING_REWARD, 'econ_gen_rating_reward');
-				await trackEconomy(env, RATING_REWARD, 'faucet');
+				await logTransaction(env, voterUuid, reward, 'rating_reward', targetUuid);
+				await trackEconomy(env, reward, 'econ_gen_rating_reward');
 			}
 
-			await answerCallback(cb.id, token, `✅ Rated! Earned +${RATING_REWARD} 🪙`, true);
+			await answerCallback(cb.id, token, `✅ Rated! Earned +${reward} 🪙`, true);
 
 			await sendMessageHTML(
 				chatId,
-				t(lang, 'msg_rating_reward_granted', { reward: RATING_REWARD, balance: user.wallet.coins }),
+				t(lang, 'msg_rating_reward_granted', { reward: reward, balance: user.wallet.coins }),
 				token,
 			).catch(() => {});
 
@@ -229,7 +228,7 @@ export async function handleShopCallbacks({ env, user, data, chatId, token, msgI
 			const { sendMenuOrEdit } = await import('../../lib/telegram.js');
 			return sendMenuOrEdit(
 				chatId,
-				t(lang, 'wallet_tip_menu', { name: esc(displayName(target, lang)), coins: user.wallet.coins, burn: Math.round(wallet.TIP_BURN * 100) }),
+				t(lang, 'wallet_tip_menu', { name: esc(displayName(target, lang)), coins: user.wallet.coins, burn: Math.round(wallet.tipBurn() * 100) }),
 				[wallet.TIP_AMOUNTS.map((n) => ({ text: `💸 ${n}`, callback_data: `tip_send_${target.botId || target.id}:${n}` })), [{ text: t(lang, 'btn_cancel'), callback_data: 'back_chat' }]],
 				token,
 				null,

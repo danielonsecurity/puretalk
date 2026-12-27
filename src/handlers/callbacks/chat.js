@@ -610,7 +610,7 @@ export async function handleChatCallbacks(context) {
 			await tg('deleteMessage', { chat_id: chatId, message_id: msgId }, token).catch(() => {});
 			return sendMessageHTML(
 				chatId,
-				`🏢 <b>Open your club</b> (${clubsCore.CREATE_COST} 🪙)\n\nA club is your own permanent room. You set ticket prices, 80% of what people pay goes to your club's treasury, you plan events there, and the 5 busiest clubs win up to 1000 🪙 every Monday.\n\nType your club's name:`,
+				`🏢 <b>Open your club</b> (${clubsCore.createCost()} 🪙)\n\nA club is your own permanent room. You set ticket prices, 80% of what people pay goes to your club's treasury, you plan events there, and the 5 busiest clubs win up to 1000 🪙 every Monday.\n\nType your club's name:`,
 				token,
 			);
 		}
@@ -1078,5 +1078,5 @@ export async function handleChatCallbacks(context) {
 		return performDirectJoin(cfg.lobbyId, { ...context, isConfirmed: true });
 	}
 
-	console.warn(`[CHAT-CALLBACK-UNHANDLED] No route matched for data: "${data}"`);
+	console.warn(`[CHAT-CALLBACK-UNHANDLED] ${data.match(/^[a-z]+(_[a-z]+)?/)?.[0] || '?'}`);
 }

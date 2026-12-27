@@ -13,12 +13,10 @@ import { t } from '../config/locales.js';
 import { SHOP_CATEGORIES } from '../config/shop.js';
 import { debit } from './wallet.js';
 import { trackEconomy } from '../lib/db.js';
+import { coinRule } from './coin-rules.js';
 
-export const PREMIUM_COINS = { price: 5000, days: 7, everyMs: 30 * 24 * 3600 * 1000 };
+export const PREMIUM_COINS = { get price() { return coinRule('premium'); }, days: 7, everyMs: 30 * 24 * 3600 * 1000 };
 export const STYLE_DAYS = 30;
-export const FLAIR_PRICE = 300;
-export const ENTRY_PRICE = 400;
-export const FEATURE_EVENT_PRICE = 300;
 export const MATCH_BOOST_MS = 30 * 60 * 1000;
 export const FLAIRS = ['🔥', '✨', '🌙', '🌸', '⚡', '🦋', '🍀', '🎧', '🐺', '🦊', '👾', '🌈', '🍒', '🎲', '🕶️', '💫'];
 export const ENTRY_STYLES = ['entry_arrived', 'entry_spotlight', 'entry_party', 'entry_sneaks', 'entry_royal', 'entry_storm'];
@@ -82,7 +80,7 @@ export async function catalog(env, user, lang = langOf(user), now = Date.now()) 
 				id: 'flair',
 				title: t(lang, 'shopx_flair'),
 				desc: t(lang, 'shopx_flair_desc'),
-				price: FLAIR_PRICE,
+				price: coinRule('flair'),
 				currency: 'coins',
 				state: flair ? 'active' : 'buy',
 				note: flair ? t(lang, 'shopx_active_for', { what: flair, days: daysLeft(user.flairUntil, now) }) : null,
@@ -92,7 +90,7 @@ export async function catalog(env, user, lang = langOf(user), now = Date.now()) 
 				id: 'entry',
 				title: t(lang, 'shopx_entry'),
 				desc: t(lang, 'shopx_entry_desc'),
-				price: ENTRY_PRICE,
+				price: coinRule('entry'),
 				currency: 'coins',
 				state: entry ? 'active' : 'buy',
 				note: entry ? t(lang, 'shopx_active_for', { what: t(lang, `${entry}_short`), days: daysLeft(user.entryUntil, now) }) : null,
@@ -110,7 +108,7 @@ export async function catalog(env, user, lang = langOf(user), now = Date.now()) 
 				const mins = Math.ceil((until - now) / 60000);
 				return { id: `boost_${b.id}`, title: t(lang, b.name), desc: t(lang, b.desc), price: b.price, currency: 'coins', state: mins > 0 ? 'active' : 'buy', note: mins > 0 ? t(lang, 'shopx_active_mins', { n: mins > 120 ? `${Math.ceil(mins / 60)} h` : `${mins} min` }) : null };
 			}),
-			{ id: 'feature_event', title: t(lang, 'shopx_feature'), desc: t(lang, 'shopx_feature_desc'), price: FEATURE_EVENT_PRICE, currency: 'coins', state: 'info', action: 'ev_list' },
+			{ id: 'feature_event', title: t(lang, 'shopx_feature'), desc: t(lang, 'shopx_feature_desc'), price: coinRule('feature_event'), currency: 'coins', state: 'info', action: 'ev_list' },
 			{ id: 'shoutout', title: t(lang, 'shopx_shoutout'), desc: t(lang, 'shopx_shoutout_desc'), price: null, currency: 'coins', state: 'info', action: 'post_shoutout' },
 		],
 	};
@@ -180,7 +178,7 @@ export async function buy(env, user, itemId, { option } = {}, now = Date.now()) 
 	if (itemId === 'flair' || itemId === 'entry') {
 		const list = itemId === 'flair' ? FLAIRS : ENTRY_STYLES;
 		if (!list.includes(option)) return fail('option', t(lang, 'shopx_pick_one'));
-		const price = itemId === 'flair' ? FLAIR_PRICE : ENTRY_PRICE;
+		const price = itemId === 'flair' ? coinRule('flair') : coinRule('entry');
 		if (!(await pay(price, `shop_${itemId}`))) return low(price);
 		const key = itemId === 'flair' ? 'flairUntil' : 'entryUntil';
 		// Same choice: 30 more days; a new one starts its own 30 days.

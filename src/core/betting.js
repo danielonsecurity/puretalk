@@ -118,7 +118,6 @@ export async function resolveBettingPool(env, roomId, winningOptionIdx, token) {
 				// No trackEconomy sink calls needed for now!
 			} else {
 				// Rake is destroyed (withdrawn from circulation)
-				await trackEconomy(env, totalRake, 'sink');
 				await trackEconomy(env, totalRake, 'econ_spend_bet_rake');
 			}
 		}

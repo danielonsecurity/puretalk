@@ -21,6 +21,7 @@ import { sendMessageHTML, tg } from '../lib/telegram.js';
 import { esc } from '../lib/utils.js';
 import { createDeck } from './helpers.js';
 import * as rules from './poker_rules.js';
+import { pay, credit } from '../core/wallet.js';
 
 export const POKER_BUY_IN = 30;
 const SMALL_BLIND = 1;
@@ -79,9 +80,7 @@ export async function joinPokerTable(env, roomId, userId, name) {
 	const uData = await getUser(env, userId);
 	if (!uData || (uData.wallet?.coins || 0) < POKER_BUY_IN) return { success: false, err: 'poker_err_insufficient_coins' };
 
-	uData.wallet.coins -= POKER_BUY_IN;
-	await saveUser(env, userId, uData);
-	await logTransaction(env, userId, -POKER_BUY_IN, `poker_buyin_${roomId}`);
+	if (!(await pay(env, uData, POKER_BUY_IN, `poker_buyin_${roomId}`))) return { success: false, err: 'poker_err_insufficient_coins' };
 
 	table.players[userId] = { name: name || 'Anon', stack: POKER_BUY_IN, bet: 0, committed: 0, status: 'waiting', seatIdx, cards: [], acted: false };
 	table.seats[seatIdx] = userId;
@@ -94,9 +93,7 @@ async function cashOut(env, roomId, userId, amount) {
 	if (amount <= 0) return;
 	const uData = await getUser(env, userId);
 	if (!uData) return;
-	uData.wallet.coins = (uData.wallet.coins || 0) + amount;
-	await saveUser(env, userId, uData);
-	await logTransaction(env, userId, amount, `poker_cashout_${roomId}`);
+	await credit(env, uData.id, amount, `poker_cashout_${roomId}`);
 }
 
 /** Leave the table: folds a live hand, refunds the stack, frees the seat. */
@@ -305,7 +302,6 @@ async function publish(env, table, events, token) {
 	const lines = events.map((e) => describe(table, e)).filter(Boolean);
 	const rake = events.find((e) => e.type === 'hand_over')?.rake || 0;
 	if (rake > 0) {
-		await trackEconomy(env, rake, 'sink');
 		await trackEconomy(env, rake, 'econ_spend_poker_rake');
 	}
 	const handOver = events.some((e) => e.type === 'hand_over');

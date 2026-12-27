@@ -115,7 +115,7 @@ export async function getClubEmployeesPanelData(env, clubId) {
 
 export async function renderClubsBoardForTelegram(chatId, token, boardData, lang, msgId = null, user = null) {
 	const { whenLabel } = await import('../core/events.js');
-	const { CREATE_COST, WEEKLY_PRIZES } = await import('../core/clubs.js');
+	const { createCost, WEEKLY_PRIZES } = await import('../core/clubs.js');
 	let txt = `🏢 <b>Clubs</b>\n<i>Rooms run by people here. Every club gives you one free 30-minute visit.</i>\n`;
 	if (boardData.isPremium) txt += `🌟 Premium: you get into every club free.\n`;
 
@@ -143,7 +143,7 @@ export async function renderClubsBoardForTelegram(chatId, token, boardData, lang
 		buttons.push(row);
 	}
 
-	buttons.push([{ text: `🏢 Open your club (${CREATE_COST} 🪙)`, callback_data: 'club_create_init' }]);
+	buttons.push([{ text: `🏢 Open your club (${createCost()} 🪙)`, callback_data: 'club_create_init' }]);
 	buttons.push([{ text: t(lang, 'btn_back_hub'), callback_data: 'start_group' }]);
 	return sendMenuOrEdit(chatId, txt.slice(0, 4000), buttons.slice(0, 30), token, msgId, 'HTML');
 }

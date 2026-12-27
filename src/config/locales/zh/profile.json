@@ -47,7 +47,7 @@
 	"ob_gender_warn": "<b>第 4/5 步 — 你的性别</b>\n\n选择你的性别，这有助于他人找到你：",
 	"menu_ob_pref_text": "<b>第 5/5 步 — 匹配偏好：</b>\n\n你希望遇见谁？",
 	"ob_complete_title": "🎉 <b>设置完成！</b>\n你获得了 <b>{bonus} 🪙</b> 奖励！",
-	"ob_skipped": "⏭ <b>跳过引导。</b>\n系统将使用默认匿名设置。你随时可以完善资料来领取 50 🪙 奖励！",
+	"ob_skipped": "⏭ <b>跳过引导。</b>\n系统将使用默认匿名设置。你随时可以完善资料来领取 {coin_profile} 🪙 奖励！",
 	"btn_skip_nick": "👤 保持匿名",
 	"btn_enable_nsfw": "🔞 开启 NSFW",
 	"btn_stay_sfw": "🟢 仅限 SFW",

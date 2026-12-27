@@ -1,6 +1,6 @@
 // src/core/payments.js
 import { findStarPack } from '../config/shop.js';
-import { getUser, trackEconomy, saveUser } from '../lib/db.js'; // Relational imports
+import { getUser, trackEconomy, saveUser, logTransaction } from '../lib/db.js'; // Relational imports
 import { answerPreCheckout, sendStarsInvoice, sendMessage, sendMessageHTML, sendMenu } from '../lib/telegram.js';
 import { esc } from '../lib/utils.js';
 import { freshUser, migrateUser, earn, grantPremium, checkAchievements } from './user.js';
@@ -103,7 +103,7 @@ export async function handleSuccessfulPayment(msg, env) {
 	const lang = user.profile?.botLang || 'en';
 
 	if (!pack) {
-		console.error(`Unknown payment payload: ${payload}`, sp);
+		console.error('[PAYMENT] unknown payload');
 		user.starsPurchases.push({
 			payload,
 			stars: sp.total_amount,
@@ -131,7 +131,10 @@ export async function handleSuccessfulPayment(msg, env) {
 		return;
 	}
 
-	if (pack.coins) earn(user, pack.coins);
+	if (pack.coins) {
+		earn(user, pack.coins);
+		await logTransaction(env, user.id || chatId, pack.coins, 'stars_coins');
+	}
 	if (pack.premiumDays) grantPremium(user, pack.premiumDays);
 
 	user.starsPurchases.push({

@@ -65,6 +65,10 @@ function branded(text) {
 	return ownName ? text.replace(/(?<![@/])\b(PureTalk|PURETALK)\b/g, (m) => (m === 'PURETALK' ? ownName.toUpperCase() : ownName)) : text;
 }
 
+// {coin_daily} and the like in a text: what the admin set (core/coin-rules.js gives the number).
+let coinNumber = null;
+export const setCoinNumbers = (f) => (coinNumber = f);
+
 export function t(langInput, key, vars = {}) {
 	const langId = langInput?.length > 5 ? getLangId(langInput) : langInput || 'en';
 	const dictionary = STRINGS[langId] || STRINGS['en'];
@@ -73,7 +77,7 @@ export function t(langInput, key, vars = {}) {
 	if (!text) {
 		text = STRINGS['en'][key] || key;
 	}
-	if (typeof text === 'string') text = branded(text);
+	if (typeof text === 'string') text = branded(text).replace(/\{coin_(\w+)\}/g, (m, rule) => coinNumber?.(rule) ?? m);
 
 	for (const [k, v] of Object.entries(vars)) {
 		text = text.replace(new RegExp(`{${k}}`, 'g'), v);

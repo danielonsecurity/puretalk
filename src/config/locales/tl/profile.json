@@ -47,7 +47,7 @@
 	"ob_gender_warn": "<b>Step 4/5 — Iyong Kasarian</b>\n\nPiliin ang iyong kasarian. Ginagamit namin ito para matulungan ang iba na mahanap ka:",
 	"menu_ob_pref_text": "<b>Step 5/5 — Mas gustong i-match sa:</b>\n\nSino ang gusto mong makilala?",
 	"ob_complete_title": "🎉 <b>Tapos na ang Setup!</b>\nNakakuha ka ng <b>{bonus} 🪙</b>!",
-	"ob_skipped": "⏭ <b>Nilaktawan ang Onboarding.</b>\nGamit ang default na anonymous settings. Maaari mong tapusin ang iyong profile anumang oras para makuha ang iyong 50 🪙 bonus!",
+	"ob_skipped": "⏭ <b>Nilaktawan ang Onboarding.</b>\nGamit ang default na anonymous settings. Maaari mong tapusin ang iyong profile anumang oras para makuha ang iyong {coin_profile} 🪙 bonus!",
 	"btn_skip_nick": "👤 Manatiling Anon",
 	"btn_enable_nsfw": "🔞 I-enable ang NSFW",
 	"btn_stay_sfw": "🟢 Manatili sa SFW Lang",

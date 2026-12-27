@@ -30,7 +30,8 @@ enabled = true
 
 [observability.logs]
 enabled = true
-invocation_logs = true
+# Off: a log of every request would keep the visitors' addresses.
+invocation_logs = false
 
 # Workers AI (optional: message translation and the AI bots).
 [ai]

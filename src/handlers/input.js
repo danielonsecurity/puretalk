@@ -392,7 +392,8 @@ export async function handleInputCaptures(msg, user, env, ctx) {
 			);
 		}
 
-		const { getActiveBetEvent, recordUserBet, logTransaction, trackEconomy, getRoomRoster } = await import('../lib/db.js');
+		const { getActiveBetEvent, recordUserBet, trackEconomy, getRoomRoster } = await import('../lib/db.js');
+		const { pay } = await import('../core/wallet.js');
 		const event = await getActiveBetEvent(env.DB, user.groupId);
 
 		if (!event || event.id !== eventId || event.status !== 'open') {
@@ -401,12 +402,11 @@ export async function handleInputCaptures(msg, user, env, ctx) {
 			return sendMessageHTML(chatId, '❌ Error: The betting window is currently closed or resolved.', token);
 		}
 
-		user.wallet.coins -= amount;
+		if (!(await pay(env, user, amount, `bet_wager_${eventId}`, user.groupId))) return sendMessageHTML(chatId, t(lang, 'err_low_coins', { amount }), token);
 		user.awaitingInput = null;
 		await saveUser(env, chatId, user);
 
 		await recordUserBet(env.DB, eventId, chatId, optionIdx, amount);
-		await logTransaction(env, chatId, -amount, `bet_wager_${eventId}`, user.groupId);
 		await trackEconomy(env, amount, 'sink');
 
 		const optionName = event.options[optionIdx] || 'Option';
@@ -509,7 +509,7 @@ export async function handleInputCaptures(msg, user, env, ctx) {
 	}
 
 	if (key === 'club_create_title') {
-		const { canCreateClub, CREATE_COST } = await import('../core/clubs.js');
+		const { canCreateClub, createCost } = await import('../core/clubs.js');
 		const can = canCreateClub(user);
 		if (!can.ok) {
 			user.awaitingInput = null;
@@ -524,15 +524,16 @@ export async function handleInputCaptures(msg, user, env, ctx) {
 			return sendMessageHTML(chatId, '❌ Company name must be at least 3 characters.', token);
 		}
 
-		user.wallet.coins -= CREATE_COST;
+		const cost = createCost();
+		user.wallet.coins -= cost;
 		user.awaitingInput = null;
 		await saveUser(env, chatId, user);
 
 		const { logTransaction, trackEconomy, saveRoom } = await import('../lib/db.js');
 		const clubId = `club_${Date.now()}_${String(user.id).replace(/[^a-z0-9]/gi, '').slice(-4)}`;
 
-		await logTransaction(env, user.id, -CREATE_COST, `club_establishment_${clubId}`);
-		await trackEconomy(env, CREATE_COST, 'sink');
+		await logTransaction(env, user.id, -cost, `club_establishment_${clubId}`);
+		await trackEconomy(env, cost, 'sink');
 
 		// Create club specialized metadata
 		const { saveClub } = await import('../lib/db/clubs.js');
@@ -625,20 +626,20 @@ export async function handleInputCaptures(msg, user, env, ctx) {
 			return sendMessageHTML(chatId, '❌ Insufficient personal balance to complete deposit.', token);
 		}
 
-		const { getClub, saveClub, logTransaction, trackEconomy } = await import('../lib/db.js');
+		const { getClub, trackEconomy } = await import('../lib/db.js');
 		const club = await getClub(env.DB, clubId);
 
 		if (!club) return sendMessageHTML(chatId, '❌ Company not found.', token);
 
 		// Perform transfer
-		user.wallet.coins -= amount;
+		const { pay } = await import('../core/wallet.js');
+		if (!(await pay(env, user, amount, `club_deposit_${clubId}`, user.groupId))) return sendMessageHTML(chatId, t(lang, 'err_low_coins', { amount }), token);
+		await env.DB.prepare('UPDATE clubs SET balance = balance + ? WHERE id = ?').bind(amount, clubId).run();
 		club.balance += amount;
 
 		user.awaitingInput = null;
 		await saveUser(env, chatId, user);
-		await saveClub(env.DB, club);
 
-		await logTransaction(env, chatId, -amount, `club_deposit_${clubId}`, user.groupId);
 		await trackEconomy(env, amount, 'sink');
 
 		await sendMessageHTML(
@@ -881,19 +882,15 @@ export async function handleInputCaptures(msg, user, env, ctx) {
 		let target = await getUser(env, targetTID);
 		if (!target) return sendMessageHTML(chatId, t(lang, 'err_user_not_found'), token);
 
-		user.wallet.coins -= amount;
-		target.wallet.coins = (target.wallet.coins || 0) + amount;
+		const { pay, credit } = await import('../core/wallet.js');
+		if (!(await pay(env, user, amount, 'gift_coins_sent', targetUuid))) return sendMessageHTML(chatId, t(lang, 'err_low_coins', { amount }), token);
+		await credit(env, target.id, amount, 'gift_coins_received', senderUuid);
 
 		user.stats.coinsGifted = (user.stats.coinsGifted || 0) + amount;
 		const repPoints = Math.floor(amount / 50);
 		if (repPoints > 0) target.stats.repPoints = (target.stats.repPoints || 0) + repPoints;
 
 		user.awaitingInput = null;
-
-		// 🎯 RELATIONAL LEDGER: Record the coin transfer transaction for both sender and recipient
-		const { logTransaction } = await import('../lib/db.js');
-		await logTransaction(env, chatId, -amount, 'gift_coins_sent', targetTID);
-		await logTransaction(env, targetTID, amount, 'gift_coins_received', chatId);
 
 		await saveUser(env, chatId, user);
 		await saveUser(env, targetTID, target);
