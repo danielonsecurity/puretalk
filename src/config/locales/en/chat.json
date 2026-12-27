@@ -387,6 +387,7 @@
     "msg_group_inactivity_kick": "💤 <b>Inactivity Notice:</b> You have been removed from your group chat due to inactivity. Feel free to join a room whenever you are ready!",
 
     "msg_invite_sent_feedback_lounge": "✅ <b>Invitation Sent:</b> An invitation has been successfully delivered to <b>{name}</b>.",
+    "msg_invite_sent_feedback_room": "✅ <b>Invited {name}</b> to a private chat. You're still in <b>{room}</b> — you'll move to a 1-on-1 with them only if they accept.",
     "label_roster_bots": "\n👥 People: <b>{people}</b> · 🤖 Bots: <b>{bots}</b>",
     "label_bot": "(bot)",
     "label_account_bot": "🤖 <b>Account Type:</b> <code>Bot</code>\n<i>A program, not a person. It's run by its owner, who answers for it, and it follows the same rules as everyone.</i>",

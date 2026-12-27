@@ -144,25 +144,31 @@ export async function handleSocialCallbacks({ env, user, data, chatId, token, ms
 		await sendMenuHTML(tid, inviteTxt, inviteButtons, token).catch(() => {});
 		await answerCallback(cb.id, token, t(lang, 'msg_invite_sent_toast'));
 
-		// 🎯 CONTEXT-AWARE FEEDBACK: If inside a group, stay inside group card & send explicit text notice
 		const targetNickname =
 			target.profile?.nickname !== 'identity_anon' && target.profile?.nickname !== 'Anon'
 				? target.profile.nickname
 				: target.tempName || 'your friend';
+
+		// Inside a room: say plainly that you're still there and will only switch if they accept.
+		// We deliberately do NOT re-show their /who card here: it looked identical to a private
+		// chat and left people unsure whether they'd left the room.
+		if (user.groupId) {
+			const { roomName } = await import('../../core/shoutouts.js');
+			const room = (await roomName(env, user.groupId, lang)) || t(lang, 'label_room_group');
+			const notice = t(lang, 'msg_invite_sent_feedback_room', {
+				name: esc(targetNickname),
+				room: esc(room),
+				default: `✅ <b>Invited ${esc(targetNickname)}</b> to a private chat. You're still in <b>${esc(room)}</b> — you'll move to a 1-on-1 with them only if they accept.`,
+			});
+			return sendMessageHTML(chatId, notice, token).catch(() => {});
+		}
 
 		const textNotice = t(lang, 'msg_invite_sent_feedback_lounge', {
 			name: esc(targetNickname),
 			default: `✅ <b>Invitation Sent:</b> An invitation has been successfully delivered to <b>${esc(targetNickname)}</b>.`,
 		});
 		await sendMessageHTML(chatId, textNotice, token).catch(() => {});
-
-		if (user.groupId) {
-			const { sendGroupMemberCard } = await import('../../ui/chat.js');
-			return sendGroupMemberCard(chatId, tid, env, token, msgId);
-		} else {
-			const { sendFriendCard } = await import('../../ui/social.js');
-			return sendFriendCard(chatId, tid, env, token, msgId);
-		}
+		return sendFriendCard(chatId, tid, env, token, msgId);
 	}
 
 	// 8. Group Summon Outbound (Context-Aware Multi-Room inviter)

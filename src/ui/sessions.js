@@ -165,7 +165,7 @@ function convertMarkdownToHtml(md) {
 		.replace(/`(.*?)`/g, '<code>$1</code>');
 }
 
-export async function announceJoin(chatId, user, roster, meta, token) {
+export async function announceJoin(chatId, user, roster, meta, token, opts = {}) {
 	const lang = user.profile.botLang || 'en';
 	const env = globalThis.env;
 	const { PERMANENT_LOBBIES } = await import('../config/lobbies.js');
@@ -228,6 +228,11 @@ export async function announceJoin(chatId, user, roster, meta, token) {
 		if (topicTxt && topicTxt !== roomName) txt += t(lang, 'room_topic_label', { topic: esc(topicTxt) }) + '\n';
 		txt += `${t(lang, 'room_members_label', { count: filteredCount, max })} · ${typeLabel}\n\n`;
 		txt += isJail ? t(lang, 'room_welcome_jail') : t(lang, 'room_welcome_rules_hint');
+	}
+
+	// /where asks for a link to hand out so others can join this room (clubs already print theirs above).
+	if (opts.withLink && !isClub && !isJail && user.groupId) {
+		txt += `\n🔗 <code>${startLink(`${user.groupId}__ref_${user.botId}`)}</code>`;
 	}
 
 	const inlineButtons = [];

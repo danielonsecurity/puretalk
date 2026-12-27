@@ -296,7 +296,7 @@ export async function handleCommands(msg, user, env, ctx) {
 			const { getRoster, getMeta } = await import('../core/groups.js');
 			const roster = await getRoster(env, user.groupId);
 			const meta = await getMeta(env, user.groupId);
-			return (await import('../ui/chat.js')).announceJoin(chatId, user, roster, meta, token);
+			return (await import('../ui/chat.js')).announceJoin(chatId, user, roster, meta, token, { withLink: true });
 		}
 		if (user.partnerId) {
 			return (await import('../ui/chat.js')).sendMatchedCard(
