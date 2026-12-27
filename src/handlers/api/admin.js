@@ -62,10 +62,13 @@ export async function handleAdminApi(request, env) {
 		if (section === 'peers') {
 			if (!id && method === 'GET') return json(await svc.peerList(env, actor));
 			if (!id && method === 'POST') return json(await svc.addPeer(env, actor, body.url));
-			if (id && method === 'POST') return json(await svc.setPeerStatus(env, actor, id, body.status));
+			if (id && method === 'POST' && typeof body.hidden === 'boolean') return json(await svc.setPeerHidden(env, actor, id, body.hidden));
+			if (id && method === 'POST') return json(await svc.setPeerStatus(env, actor, id, body.status, body.reason));
 			if (id && method === 'DELETE') return json(await svc.removePeer(env, actor, id));
 		}
+		if (section === 'network' && method === 'GET') return json(await (await import('../../platform/federation/network.js')).networkStats(env));
 		if (section === 'federation' && method === 'POST') {
+			if (id === 'options') return json(await svc.setFederationOptions(env, actor, body));
 			if (id === 'mode') return json(await svc.setFederationMode(env, actor, body.mode));
 			if (id === 'sync') return json(await svc.syncFederation(env, actor));
 		}

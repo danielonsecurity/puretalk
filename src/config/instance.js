@@ -14,7 +14,7 @@
 // seconds, so a change made on one Cloudflare isolate reaches the others quickly.
 
 import { BUILTIN_LOBBIES, PERMANENT_LOBBIES } from './lobbies.js';
-import { t } from './locales.js';
+import { setBrandName, t } from './locales.js';
 
 const KEY = 'instance_settings';
 const TTL_MS = 15_000;
@@ -104,6 +104,7 @@ export async function ensureInstanceSettings(env, { force = false } = {}) {
 
 function apply(env, s) {
 	current = s;
+	setBrandName(s.brand?.name);
 	const enabled = Array.isArray(s.rooms) ? new Set(s.rooms) : null;
 	const rooms = BUILTIN_LOBBIES.filter((l) => {
 		if (l.type === 'nsfw' && s.nsfw === false) return false;

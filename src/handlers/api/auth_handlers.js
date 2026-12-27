@@ -1,4 +1,5 @@
 // src/handlers/api/auth_handlers.js
+import { brandName } from '../../config/brand.js';
 import { saveUser, getUser, resolveIdentity } from '../../lib/db.js';
 import { freshUser } from '../../core/user.js';
 import { hashPassword, verifyPassword, verifyTelegramHash, verifyGoogleIdToken } from './crypto.js';
@@ -282,7 +283,7 @@ export async function handleVerify(request, env) {
 			<head>
 				<meta charset="UTF-8">
 				<meta name="viewport" content="width=device-width, initial-scale=1.0">
-				<title>Verification Complete - PureTalk</title>
+				<title>Verification Complete - ${esc(brandName())}</title>
 				<style>
 					body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background-color: #f8fafc; }
 					.card { text-align: center; background: white; padding: 40px; border-radius: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); border: 1px solid #e2e8f0; max-width: 400px; }
@@ -296,8 +297,8 @@ export async function handleVerify(request, env) {
 				<div class="card">
 					<div style="font-size: 48px; margin-bottom: 16px;">🎉</div>
 					<h1>Email Verified!</h1>
-					<p>Your account on PureTalk has been successfully activated. You can now return to the app and enjoy all features.</p>
-					<a href="${esc(env.WEBAPP_URL || 'https://app.puretalk.chat')}" class="btn">Open PureTalk</a>
+					<p>Your account on ${esc(brandName())} has been successfully activated. You can now return to the app and enjoy all features.</p>
+					<a href="${esc(env.WEBAPP_URL || 'https://app.puretalk.chat')}" class="btn">Open ${esc(brandName())}</a>
 				</div>
 			</body>
 			</html>

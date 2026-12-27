@@ -536,7 +536,9 @@ export async function sendAchievements(chatId, user, token, msgId = null) {
 
 export async function sendHelp(chatId, user, token, msgId = null) {
 	const lang = user?.profile?.botLang || 'en';
-	const data = { text: t(lang, 'help_text') };
+	const { brand } = await import('../config/brand.js');
+	const network = brand().custom && globalThis.env?.FEDERATION !== 'off' ? '\n\n🌐 <i>Part of the <a href="https://puretalk.chat">PureTalk network</a></i>' : '';
+	const data = { text: t(lang, 'help_text') + network };
 	return await renderHelpForTelegram(chatId, token, data, lang, msgId);
 }
 

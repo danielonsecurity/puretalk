@@ -44,7 +44,7 @@ export async function readBody(request, max) {
 	return out;
 }
 
-const clean = (s, n) => (typeof s === 'string' ? s : '').replace(/[<>\u0000-\u0008\u000b-\u001f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, n);
+export const cleanText = (s, n) => (typeof s === 'string' ? s : '').replace(/[<>\u0000-\u0008\u000b-\u001f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, n);
 const clampAge = (a) => {
 	const n = Number(a);
 	return Number.isFinite(n) && n >= 13 && n <= 99 ? String(Math.floor(n)) : null;
@@ -60,13 +60,13 @@ export function remoteProfile(remote) {
 	const f = r.filters && typeof r.filters === 'object' ? r.filters : null;
 	return {
 		id: /^[\w.:-]{1,100}$/.test(String(r.id ?? '')) ? String(r.id) : '',
-		nickname: clean(r.nickname, 24),
+		nickname: cleanText(r.nickname, 24),
 		age,
 		gender: ['m', 'w', 'd', 'a'].includes(r.gender) ? r.gender : 'a',
 		nsfwEnabled: r.nsfwEnabled === true && Number(age) >= 18,
 		botLang: /^[a-z]{2,3}(-[a-z]{2,4})?$/i.test(r.botLang || '') ? r.botLang : 'en',
-		bio: clean(r.bio, 300),
-		country: clean(r.country, 40),
+		bio: cleanText(r.bio, 300),
+		country: cleanText(r.country, 40),
 		verified: r.verified === true,
 		filters: f && {
 			genderPref: Array.isArray(f.genderPref) ? f.genderPref.filter((g) => ['m', 'w', 'd', 'a'].includes(g)) : [],

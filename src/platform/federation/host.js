@@ -120,10 +120,7 @@ export async function handleFederationRequest(request, env) {
 	if (url.pathname === '/api/federation/v1/server' && request.method === 'GET') {
 		const key = await serverKey(env);
 		const { ownUrl, federationMode } = await import('./peers.js');
-		// What people choosing a server to visit see (peers.js serverDirectory).
-		const now = Date.now();
-		const online = await env.DB.prepare('SELECT COUNT(*) n FROM users WHERE last_action_ts > ? AND id NOT IN (SELECT user_id FROM bots)').bind(now - 10 * 60 * 1000).first().catch(() => null);
-		const { getLobbyIds } = await import('../../config/lobbies.js');
+		const { selfDescription } = await import('./network.js');
 		return json({
 			name: key.name,
 			key: key.publicKey,
@@ -134,11 +131,18 @@ export async function handleFederationRequest(request, env) {
 			protocol: PROTOCOL,
 			min_protocol: MIN_PROTOCOL,
 			capabilities: CAPABILITIES,
-			description: String(env.INSTANCE_DESCRIPTION || '').slice(0, 200) || null,
-			online: online?.n || 0,
-			rooms: getLobbyIds().length,
-			nsfw: (await import('../../config/instance.js')).nsfwAllowed(),
+			...(await selfDescription(env)), // what people choosing a server see
 		});
+	}
+
+	if (url.pathname === '/api/federation/v1/blocklist' && request.method === 'GET') {
+		try {
+			await authorizePeer(env, request, '');
+			const { sharedBlocks } = await import('./network.js');
+			return json({ servers: await sharedBlocks(env) });
+		} catch (e) {
+			return json({ error: e?.error || 'internal' }, e?.status || 500);
+		}
 	}
 
 	if (url.pathname === '/api/federation/v1/peers' && request.method === 'GET') {
@@ -194,7 +198,9 @@ export async function handleFederationRequest(request, env) {
 		}
 
 		if (url.pathname === '/api/federation/v1/visit') {
-			return json({ host: (await serverKey(env)).name, ...(await upsertGuest(env, peer, data.user || {})) });
+			const guest = await upsertGuest(env, peer, data.user || {});
+			await (await import('./network.js')).countNetwork(env, 'visit_in');
+			return json({ host: (await serverKey(env)).name, ...guest });
 		}
 
 		if (url.pathname === '/api/federation/v1/leave') {

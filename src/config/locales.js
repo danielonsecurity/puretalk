@@ -53,6 +53,18 @@ export const STRINGS = {
 	nl: nl,
 };
 
+// The server's own name (config/brand.js) and bot, in place of PureTalk's. Set by config/instance.js.
+let ownName = null;
+export function setBrandName(name) {
+	ownName = name && name !== 'PureTalk' ? name : null;
+}
+function branded(text) {
+	if (!/puretalk/i.test(text)) return text;
+	const bot = globalThis.env?.BOT_USERNAME;
+	if (bot) text = text.replace(/@PureTalk(Chat)?Bot\b/g, () => `@${bot}`);
+	return ownName ? text.replace(/(?<![@/])\b(PureTalk|PURETALK)\b/g, (m) => (m === 'PURETALK' ? ownName.toUpperCase() : ownName)) : text;
+}
+
 export function t(langInput, key, vars = {}) {
 	const langId = langInput?.length > 5 ? getLangId(langInput) : langInput || 'en';
 	const dictionary = STRINGS[langId] || STRINGS['en'];
@@ -61,6 +73,7 @@ export function t(langInput, key, vars = {}) {
 	if (!text) {
 		text = STRINGS['en'][key] || key;
 	}
+	if (typeof text === 'string') text = branded(text);
 
 	for (const [k, v] of Object.entries(vars)) {
 		text = text.replace(new RegExp(`{${k}}`, 'g'), v);

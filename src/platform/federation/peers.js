@@ -16,6 +16,7 @@
 
 import { serverKey, serverName } from './keys.js';
 import { signedFetch } from './client.js';
+import { cleanText } from './limits.js';
 import { PROTOCOL, fetchServerInfo, incompatibility, nameOf, rememberInfo } from './protocol.js';
 import { instanceSettings } from '../../config/instance.js';
 
@@ -110,7 +111,7 @@ export async function introduce(env, url, source = 'manual') {
 		throw { error: 'key_mismatch', message: `${info.name} has a different key than before. Remove it first if that's expected.` };
 	}
 	if (!existing && source !== 'manual') {
-		const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM fed_peers').first();
+		const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM fed_peers WHERE public_key != ''").first();
 		if (n >= MAX_PEERS) throw { error: 'too_many', message: 'Too many known servers.' };
 	}
 
@@ -177,7 +178,7 @@ export async function acceptHello(env, { name, publicKey }, body) {
 		existing?.status === 'approved' || auto.includes('*') || auto.includes(name) || (open && verified) ? 'approved' : existing?.status || 'pending';
 	if (!existing) {
 		// Nobody can fill the list (or the admin's inbox) with made-up servers.
-		const { n, waiting } = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(status = 'pending'), 0) AS waiting FROM fed_peers").first();
+		const { n, waiting } = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(status = 'pending'), 0) AS waiting FROM fed_peers WHERE public_key != ''").first();
 		if (n >= MAX_PEERS || (status === 'pending' && waiting >= MAX_PENDING)) throw { status: 429, error: 'too_many_servers' };
 	}
 	await savePeer(env, existing, {
@@ -215,7 +216,7 @@ async function notifyAdminOfPeer(env, name, url, publicKey) {
 export async function activePeers(env) {
 	const privateOnly = federationMode(env) === 'private' ? "AND source IN ('manual', 'inbound')" : '';
 	const { results } = await env.DB.prepare(
-		`SELECT name, url, public_key, source, last_seen, last_offer_at, down_until FROM fed_peers
+		`SELECT name, url, public_key, source, hidden, last_seen, last_offer_at, down_until FROM fed_peers
 		 WHERE status = 'approved' AND url IS NOT NULL AND (remote_status IS NULL OR remote_status = 'approved')
 		   AND (min_protocol IS NULL OR min_protocol <= ?) ${privateOnly}
 		 ORDER BY name`,
@@ -226,6 +227,7 @@ export async function activePeers(env) {
 }
 
 const directoryCache = { at: 0, list: null };
+export const forgetDirectory = () => (directoryCache.at = 0);
 
 /**
  * The servers people here can visit, with what each says about itself (people
@@ -233,20 +235,27 @@ const directoryCache = { at: 0, list: null };
  */
 export async function serverDirectory(env) {
 	if (directoryCache.list && Date.now() - directoryCache.at < 60000) return directoryCache.list;
-	const peers = (await activePeers(env)).slice(0, 30);
+	const peers = (await activePeers(env)).filter((p) => !(p.down_until > Date.now())).slice(0, 50);
 	const list = await Promise.all(
 		peers.map(async (p) => {
-			const info = await fetch(`${p.url}/api/federation/v1/server`, { signal: AbortSignal.timeout(2500) })
+			const info = await fetch(`${p.url}/api/federation/v1/server`, { redirect: 'manual', signal: AbortSignal.timeout(2500) })
 				.then((r) => (r.ok ? r.json() : null))
 				.catch(() => null);
+			const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 1e6) : null);
 			return {
 				name: p.name,
 				url: p.url,
 				reachable: !!info,
-				online: info?.online ?? null,
-				rooms: info?.rooms ?? null,
-				description: info?.description || null,
+				title: cleanText(info?.title, 40) || p.name,
+				description: cleanText(info?.description, 200) || null,
+				topic: cleanText(info?.topic, 40) || null,
+				languages: Array.isArray(info?.languages) ? info.languages.filter((l) => typeof l === 'string' && /^[a-z]{2,3}$/.test(l)).slice(0, 10) : [],
+				online: count(info?.online),
+				searching: count(info?.searching),
+				rooms: count(info?.rooms),
 				nsfw: !!info?.nsfw,
+				listed: info?.listed !== false && info?.mode !== 'private',
+				hidden: !!p.hidden,
 				main: p.source === 'seed',
 			};
 		}),
@@ -321,4 +330,6 @@ export async function federationMaintenance(env, { force = false } = {}) {
 		await introduce(env, url, source).catch(() => {});
 	}
 	await discover(env).catch((e) => console.error('[FEDERATION] discovery:', e?.message || e));
+	const { syncBlocklists } = await import('./network.js');
+	await syncBlocklists(env).catch((e) => console.error('[FEDERATION] blocklists:', e?.message || e));
 }

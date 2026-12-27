@@ -7,6 +7,7 @@
 //              message a user, clear reports, reset room games
 //   admin:     all of that, plus roles, coins, premium, bots, federation
 
+import { brandName } from '../config/brand.js';
 import { getUser, saveUser, resolveIdentity, banUser, unbanUser, isUserBanned, getJailSentence, logTransaction } from '../lib/db.js';
 import { sendMessageHTML } from '../lib/telegram.js';
 
@@ -354,7 +355,7 @@ const ACTIONS = {
 		const body = String(text).trim().slice(0, 2000);
 		if (!body) throw new AdminError(400, 'empty_message');
 		const { esc } = await import('../lib/utils.js');
-		await notify(env, target.id, `📣 <b>Message from the PureTalk team</b>\n\n${esc(body)}`);
+		await notify(env, target.id, `📣 <b>Message from the ${brandName()} team</b>\n\n${esc(body)}`);
 		return { sent: true };
 	},
 	async clear_reports(env, actor, target) {
@@ -389,7 +390,7 @@ const ACTIONS = {
 		const { getBot } = await import('../platform/bots/index.js');
 		if (role === 'mod' && (await getBot(env, target.id))) throw new AdminError(400, 'bots_cannot_be_staff');
 		await env.DB.prepare('UPDATE users SET is_mod = ? WHERE id = ?').bind(role === 'mod' ? 1 : 0, target.id).run();
-		if (role === 'mod') await notify(env, target.id, '🛡️ <b>You are now a PureTalk moderator.</b> The admin panel is in the web app.');
+		if (role === 'mod') await notify(env, target.id, `🛡️ <b>You are now a ${brandName()} moderator.</b> The admin panel is in the web app.`);
 		return { role };
 	},
 	async coins(env, actor, target, { amount = 0, reason = '' }) {
@@ -475,13 +476,18 @@ export async function deleteBotAsStaff(env, actor, botId) {
 export async function peerList(env, actor) {
 	need(actor);
 	const { results } = await env.DB.prepare(
-		`SELECT p.name, p.url, p.status, p.remote_status, p.remote_mode, p.source, p.verified, p.last_error, p.public_key, p.created_at, p.last_seen, p.protocol,
+		`SELECT p.name, p.url, p.status, p.remote_status, p.remote_mode, p.source, p.verified, p.last_error, p.public_key, p.created_at, p.last_seen, p.protocol, p.hidden, p.blocked_by, p.block_reason,
 		        (SELECT COUNT(*) FROM fed_accounts f WHERE f.peer = p.name) visitors
 		 FROM fed_peers p ORDER BY p.status = 'pending' DESC, p.last_seen DESC`,
 	).all();
 	const { federationMode, ownUrl, activePeers } = await import('../platform/federation/peers.js');
 	const { serverName } = await import('../platform/federation/keys.js');
+	const { followedBlocklists, isListed } = await import('../platform/federation/network.js');
+	const { instanceSettings } = await import('../config/instance.js');
 	return {
+		listed: isListed(env),
+		shareBlocks: !!instanceSettings().federation?.shareBlocks,
+		followBlocks: followedBlocklists(),
 		peers: results || [],
 		mode: federationMode(env),
 		self: { name: serverName(env), url: ownUrl(env) },
@@ -530,11 +536,47 @@ export async function syncFederation(env, actor) {
 	return peerList(env, actor);
 }
 
-export async function setPeerStatus(env, actor, name, status) {
+export async function setPeerStatus(env, actor, name, status, reason) {
 	need(actor, 'admin');
 	if (!['approved', 'blocked', 'pending'].includes(status)) throw new AdminError(400, 'bad_status');
-	const r = await env.DB.prepare('UPDATE fed_peers SET status = ? WHERE name = ?').bind(status, name).run();
-	if (!r?.meta?.changes) throw new AdminError(404, 'peer_not_found');
+	const row = await env.DB.prepare('SELECT public_key FROM fed_peers WHERE name = ?').bind(name).first();
+	if (!row) throw new AdminError(404, 'peer_not_found');
+	if (!row.public_key && status !== 'blocked') {
+		// Only known from a blocklist: adding it is a decision of our own, which lists don't touch.
+		await env.DB.prepare('DELETE FROM fed_peers WHERE name = ?').bind(name).run();
+		await addPeer(env, actor, name);
+		return { name, status };
+	}
+	const { cleanText } = await import('../platform/federation/limits.js');
+	// Allowing one a blocklist blocked makes it ours (source: manual), so the list won't block it again.
+	await env.DB.prepare("UPDATE fed_peers SET status = ?, source = CASE WHEN blocked_by IS NOT NULL AND ? != 'blocked' THEN 'manual' ELSE source END, blocked_by = NULL, block_reason = ? WHERE name = ?")
+		.bind(status, status, status === 'blocked' ? cleanText(reason, 200) || null : null, name)
+		.run();
 	await audit(env, actor, `peer_${status}`, null, { peer: name });
 	return { name, status };
+}
+
+/** Leaves a server out of this server's public directory, or puts it back. */
+export async function setPeerHidden(env, actor, name, hidden) {
+	need(actor, 'admin');
+	const r = await env.DB.prepare('UPDATE fed_peers SET hidden = ? WHERE name = ?').bind(hidden ? 1 : 0, name).run();
+	if (!r?.meta?.changes) throw new AdminError(404, 'peer_not_found');
+	(await import('../platform/federation/peers.js')).forgetDirectory();
+	await audit(env, actor, hidden ? 'peer_hidden' : 'peer_shown', null, { peer: name });
+	return { ok: true };
+}
+
+/** listed: in the public directory; shareBlocks: others may follow our blocks; followBlocks: whose blocks we follow. */
+export async function setFederationOptions(env, actor, { listed, shareBlocks, followBlocks }) {
+	need(actor, 'admin');
+	const { saveInstanceSettings, instanceSettings } = await import('../config/instance.js');
+	const next = { ...(instanceSettings().federation || {}) };
+	if (typeof listed === 'boolean') next.listed = listed;
+	if (typeof shareBlocks === 'boolean') next.shareBlocks = shareBlocks;
+	if (Array.isArray(followBlocks)) next.followBlocks = [...new Set(followBlocks.filter((n) => typeof n === 'string' && /^[a-z0-9.:[\]-]{1,100}$/.test(n)))].slice(0, 20);
+	await saveInstanceSettings(env, { federation: next });
+	await audit(env, actor, 'federation_options', null, { listed: next.listed, shareBlocks: next.shareBlocks, followBlocks: next.followBlocks });
+	const { syncBlocklists } = await import('../platform/federation/network.js');
+	if (Array.isArray(followBlocks)) await syncBlocklists(env);
+	return peerList(env, actor);
 }

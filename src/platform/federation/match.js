@@ -23,6 +23,7 @@ import { freshUser } from '../../core/user.js';
 import { signedPost } from './client.js';
 import { limited, remoteProfile } from './limits.js';
 import { MEDIA_KINDS, mediaOf, mediaUrlAllowed, putMedia } from './media.js';
+import { NETWORK_WAIT_MS, countNetwork, matchingRules, networkMatchAllowed } from './network.js';
 import { deliver, outboxTick } from './outbox.js';
 import { once, undoOnce } from './protocol.js';
 
@@ -167,6 +168,15 @@ export async function offerToPeers(env, userId, { servers = OFFER_SERVERS, attem
 	userId = String(userId);
 	const user = await getUser(env, userId);
 	if (!user || user.state !== 'searching' || maybeStandIn(userId)) return false;
+	const { network } = matchingRules();
+	if (network === 'off') return false;
+	// This server's own members get the first 20 seconds.
+	const left = network === 'wait' ? (user.lookingSince || Date.now()) + NETWORK_WAIT_MS - Date.now() : 0;
+	if (left > 0) {
+		lastOffer.set(userId, Date.now() + left); // the cron leaves them to us
+		await new Promise((r) => setTimeout(r, left + 50));
+		return offerToPeers(env, userId, { servers, attempt });
+	}
 	if (await env.DB.prepare('SELECT 1 FROM fed_accounts WHERE user_id = ?').bind(userId).first()) return false; // a visitor from elsewhere
 	lastOffer.set(userId, Date.now());
 
@@ -223,7 +233,7 @@ export async function offerToPeers(env, userId, { servers = OFFER_SERVERS, attem
 async function accept(env, user, peer, ticket, candidate, profile) {
 	const userId = String(user.id);
 	const them = remoteProfile(candidate);
-	if (!them.id || !them.age) return 'unwanted';
+	if (!them.id || !them.age || !networkMatchAllowed(them)) return 'unwanted';
 	// Our own rule, whatever the other server decided: never a minor with anyone who has 18+ on.
 	const minor = Number(them.age) < 18 || Number(user.profile?.age) < 18;
 	if (minor && (them.nsfwEnabled || user.profile?.nsfwEnabled)) return 'unwanted';
@@ -266,6 +276,7 @@ async function accept(env, user, peer, ticket, candidate, profile) {
 	if (me.wallet) me.wallet.oneShotFilter = false;
 	await saveUser(env, userId, me);
 	await showMatch(env, userId, standIn);
+	await countNetwork(env, 'match');
 	console.log(`[FED-MATCH] matched with someone on ${peer.name}`);
 	return 'matched';
 }
@@ -277,6 +288,7 @@ export async function handleOffer(env, peer, body) {
 	const ticket = String(body?.ticket || '').slice(0, 64);
 	if (!remote.id || !remote.age || ticket.length < 16) return { status: 400, data: { error: 'bad_offer' } };
 	if (await limited(env, `fedoffer:${peer}`, OFFERS_PER_MINUTE)) return { status: 429, data: { error: 'slow_down' } };
+	if (!networkMatchAllowed(remote)) return { status: 200, data: { candidate: null } };
 	const nobody = async () => {
 		// They have someone waiting: whoever searches here next asks them first.
 		await env.DB.prepare('UPDATE fed_peers SET last_offer_at = ? WHERE name = ?').bind(Date.now(), peer).run();
@@ -340,6 +352,7 @@ export async function handleConfirm(env, peer, body) {
 	if (me.wallet) me.wallet.oneShotFilter = false;
 	await saveUser(env, t.local_user_id, me);
 	await showMatch(env, t.local_user_id, standIn);
+	await countNetwork(env, 'match');
 	return { status: 200, data: { ok: true, user: publicProfile({ ...me, id: t.local_user_id }) } };
 }
 

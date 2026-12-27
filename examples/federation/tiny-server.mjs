@@ -19,7 +19,7 @@ const sha256 = (body) => createHash('sha256').update(body).digest('base64url');
 export const signedText = ({ from, to, method, path, time, nonce, body }) =>
 	['puretalk-fed-2', from, to, method, path, time, nonce, sha256(body)].join('\n');
 
-export function createTinyServer({ url, user = { nickname: 'Echo', age: '30', gender: 'a' }, reply = (text) => `You said: ${text}` }) {
+export function createTinyServer({ url, user = { nickname: 'Echo', age: '30', gender: 'a' }, reply = (text) => `You said: ${text}`, blocklist = null }) {
 	const name = new URL(url).host.toLowerCase();
 	const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 	const myKey = publicKey.export({ format: 'jwk' }).x;
@@ -37,7 +37,7 @@ export function createTinyServer({ url, user = { nickname: 'Echo', age: '30', ge
 	let held = null; // { ticket, peer, until }: reserved, not confirmed yet
 	let chat = null; // { id, peer, them }
 
-	const about = { network: 'puretalk', software: 'tiny-server', name, url, key: myKey, protocol: 2, min_protocol: 2, mode: 'open', capabilities: [], online: 1, rooms: 0, nsfw: false };
+	const about = { network: 'puretalk', software: 'tiny-server', name, url, key: myKey, protocol: 2, min_protocol: 2, mode: 'open', capabilities: blocklist ? ['blocklist'] : [], online: 1, rooms: 0, nsfw: false };
 
 	async function call(server, path, payload) {
 		const body = JSON.stringify(payload);
@@ -115,6 +115,7 @@ export function createTinyServer({ url, user = { nickname: 'Echo', age: '30', ge
 			if (chat && chat.peer === peer && chat.them === b.from && b.chat === chat.id) chat = null;
 			return { ok: true };
 		},
+		'/blocklist': () => ({ servers: blocklist?.() || [] }), // servers we'd warn others about
 		'/peers': () => ({ peers: [...peers].map(([n, p]) => ({ name: n, ...p })) }),
 	};
 

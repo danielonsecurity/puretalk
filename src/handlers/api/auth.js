@@ -162,6 +162,12 @@ export async function handleApiRequest(request, env, ctx) {
 			return await (await import('./gifs.js')).handleGifs(request, env);
 		}
 
+		// Every open server, for people choosing one (public: the web app's /servers page).
+		if (path === '/api/network/directory' && method === 'GET') {
+			const { publicDirectory } = await import('../../platform/federation/network.js');
+			return Response.json(await publicDirectory(env), { headers: { ...getCorsHeaders(request), 'Cache-Control': 'public, max-age=60' } });
+		}
+
 		// Other servers people can visit (the web app's Network page; Telegram: 🌐 Other PureTalk servers).
 		if (path === '/api/network/servers' && method === 'GET') {
 			const fed = await import('../../platform/federation/home.js');

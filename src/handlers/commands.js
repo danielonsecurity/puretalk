@@ -196,6 +196,10 @@ export async function handleCommands(msg, user, env, ctx) {
 			const btnLabel =
 				t(detectedLang, 'btn_ob_open_chest') === 'btn_ob_open_chest' ? '🎁 Open Starter Chest' : t(detectedLang, 'btn_ob_open_chest');
 
+			// The server's own welcome text comes first (config/brand.js).
+			const { brand } = await import('../config/brand.js');
+			const { welcome } = brand(env);
+			if (welcome) await sendMessageHTML(chatId, esc(welcome), token).catch(() => {});
 			const buttons = [[{ text: btnLabel, callback_data: 'ob_claim_chest' }]];
 			return sendMenu(chatId, txt, buttons, token, 'HTML');
 		}

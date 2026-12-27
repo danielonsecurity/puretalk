@@ -32,7 +32,7 @@ export function verificationRequired(env) {
 }
 
 export function emailFrom(env) {
-	return env.EMAIL_FROM || 'PureTalk <noreply@puretalk.chat>';
+	return env.EMAIL_FROM || 'PureTalk <noreply@puretalk.chat>'; // set EMAIL_FROM on your own server
 }
 
 /** @returns {Promise<{ ok: boolean, error?: string }>} */
@@ -69,7 +69,7 @@ export async function sendVerificationEmail(env, { userId, email, nickname }) {
 	const base = (env.PUBLIC_BASE_URL || 'https://puretalk.chat').replace(/\/$/, '');
 	const r = await sendEmail(env, {
 		to: email,
-		subject: 'Verify your PureTalk account',
+		subject: `Verify your ${(await import('../config/brand.js')).brandName()} account`,
 		text: `Hello ${nickname},\n\nPlease verify your email address by opening this link:\n\n${base}/api/auth/verify?token=${token}\n\nThe link expires in 24 hours. If you didn't sign up, ignore this email.`,
 	});
 	if (!r.ok) console.error('[EMAIL-VERIFY-FAIL]', r.error);

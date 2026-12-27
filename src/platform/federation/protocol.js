@@ -12,6 +12,7 @@ export const MIN_PROTOCOL = 2;
 
 export const CAPABILITIES = [
 	'media', // takes files at /media/<ext> (media.js)
+	'blocklist', // answers GET /blocklist (network.js)
 ];
 
 const TIMEOUT_MS = 8000;

@@ -86,7 +86,7 @@ export async function showInstances(env, userId) {
 	const homeButton = visit ? [[{ text: `🏠 Back to ${home}`, callback_data: 'fed_leave' }]] : [];
 	const lines = servers
 		.slice(0, 15)
-		.map((p) => `🌐 <b>${esc(p.name)}</b>${p.main ? ' (main)' : ''} · ${p.online ?? '?'} online${p.rooms ? ` · ${p.rooms} rooms` : ''}${p.nsfw ? ' · 🔞 allowed' : ''}${p.description ? `\n<i>${esc(p.description)}</i>` : ''}`);
+		.map((p) => `🌐 <b>${esc(p.title)}</b>${p.title === p.name ? '' : ` (${esc(p.name)})`}${p.main ? ' · main server' : ''} · ${p.online ?? '?'} online${p.rooms ? ` · ${p.rooms} rooms` : ''}${p.nsfw ? ' · 🔞 allowed' : ''}${p.description ? `\n<i>${esc(p.description)}</i>` : ''}`);
 	return say(
 		env,
 		userId,
@@ -142,6 +142,7 @@ export async function startVisit(env, userId, hostUrl) {
 		.run();
 	await env.DB.prepare('DELETE FROM fed_msg_map WHERE user_id = ?').bind(userId).run();
 	forgetVisit(userId);
+	await (await import('./network.js')).countNetwork(env, 'visit_out');
 
 	await say(env, userId, `🌐 <b>You are now on ${esc(data.host || hostLabel(hostUrl))}</b>\nMatching, rooms and games here happen on that instance. Send /home or tap below to come back.`, [
 		[{ text: '🏠 Back to my instance', callback_data: 'fed_leave' }],

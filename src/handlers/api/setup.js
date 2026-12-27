@@ -2,12 +2,16 @@
 //
 // The instance setup wizard (admin only), under /api/admin/setup:
 //   GET                     settings, the room catalog, Telegram status
-//   POST                    { nsfw?, rooms?, custom?, setupDone? }
+//   POST                    { nsfw?, rooms?, custom?, setupDone?, brand?, matching? }
+//   POST   /logo            { data }    the server's logo (base64 PNG, JPEG or WebP)
+//   DELETE /logo
 //   POST   /telegram        { token }   connect a bot: check it, set its webhook,
 //                                       commands and description
 //   DELETE /telegram                    disconnect it again
 // A bot configured in the environment (BOT_TOKEN) is shown but can't be changed here.
 
+import { brand, brandName, cleanBrand, removeLogo, saveLogo } from '../../config/brand.js';
+import { matchingRules } from '../../platform/federation/network.js';
 import { instanceSettings, saveInstanceSettings, roomCatalog, customRoomId, ensureInstanceSettings } from '../../config/instance.js';
 
 const json = (data, status = 200) => Response.json(data, { status });
@@ -38,7 +42,9 @@ function view(env) {
 	const s = instanceSettings();
 	const base = String(env.PUBLIC_BASE_URL || '');
 	return {
-		settings: { setupDone: !!s.setupDone, nsfw: s.nsfw !== false, rooms: Array.isArray(s.rooms) ? s.rooms : null, custom: s.custom || [], welcomeBot: s.welcomeBot !== false },
+		settings: { setupDone: !!s.setupDone, nsfw: s.nsfw !== false, rooms: Array.isArray(s.rooms) ? s.rooms : null, custom: s.custom || [], welcomeBot: s.welcomeBot !== false, matching: matchingRules() },
+		// What was typed in (null: the default is used), and how it looks now.
+		brand: { name: s.brand?.name || null, tagline: s.brand?.tagline || null, welcome: s.brand?.welcome || null, color: s.brand?.color || null, topic: s.brand?.topic || null, languages: s.brand?.languages || [], logo: brand(env).logo },
 		// GIF search: whether a key is set, and where from (the key itself never leaves the server).
 		gifs: { source: env.GIPHY_API_KEY ? 'env' : s.giphyKey ? 'web' : null },
 		catalog: roomCatalog(),
@@ -88,14 +94,20 @@ async function connectTelegram(env, token) {
 
 	// Nice to have; the bot works without them.
 	await botApi(token, 'setMyCommands', { commands: COMMANDS.map(([command, description]) => ({ command, description })) });
-	const host = new URL(base).host;
-	await botApi(token, 'setMyShortDescription', { short_description: `Anonymous chat on ${host}: meet people 1-on-1 or in rooms.` });
-	await botApi(token, 'setMyDescription', {
-		description: `Anonymous chat on ${host}. Meet new people 1-on-1 or in group rooms, play games, and chat from Telegram or the web (${base}). Press Start to begin.`,
-	});
+	await describeBot(env, token, base);
 
 	await saveInstanceSettings(env, { telegram: { token, username: me.result.username, secret, connectedAt: Date.now() } });
 	return json({ ok: true, ...view(env) });
+}
+
+/** The bot's texts on Telegram, with the server's name. */
+async function describeBot(env, token, base) {
+	const { tagline, custom } = brand(env);
+	const where = custom ? brandName() : new URL(base).host;
+	await botApi(token, 'setMyShortDescription', { short_description: (tagline || `Anonymous chat on ${where}: meet people 1-on-1 or in rooms.`).slice(0, 120) });
+	await botApi(token, 'setMyDescription', {
+		description: `Anonymous chat on ${where}. Meet new people 1-on-1 or in group rooms, play games, and chat from Telegram or the web (${base}). Press Start to begin.`,
+	});
 }
 
 async function disconnectTelegram(env) {
@@ -132,6 +144,20 @@ export async function handleSetupApi(request, env, { role, sub, method, body }) 
 		if (method === 'POST') return connectTelegram(env, body.token);
 		if (method === 'DELETE') return disconnectTelegram(env);
 	}
+	if (sub === 'logo' && (method === 'POST' || method === 'DELETE')) {
+		let logoVersion = null;
+		if (method === 'DELETE') await removeLogo(env);
+		else {
+			try {
+				logoVersion = await saveLogo(env, body.data);
+			} catch (e) {
+				if (!e?.error) throw e;
+				return json(e, 400);
+			}
+		}
+		await saveInstanceSettings(env, { brand: { ...(instanceSettings().brand || {}), logoVersion } });
+		return json({ ok: true, ...view(env) });
+	}
 	if (!sub && method === 'GET') return json(view(env));
 	if (!sub && method === 'POST') {
 		const patch = {};
@@ -155,7 +181,25 @@ export async function handleSetupApi(request, env, { role, sub, method, body }) 
 			}
 			patch.giphyKey = key || null;
 		}
+		if (body.brand && typeof body.brand === 'object') {
+			try {
+				patch.brand = { ...(instanceSettings().brand || {}), ...cleanBrand(body.brand) };
+			} catch (e) {
+				if (!e?.error) throw e;
+				return json(e, 400);
+			}
+		}
+		if (body.matching && typeof body.matching === 'object') {
+			const m = body.matching;
+			patch.matching = {
+				network: ['now', 'wait', 'off'].includes(m.network) ? m.network : matchingRules().network,
+				languages: Array.isArray(m.languages) ? cleanBrand({ languages: m.languages }).languages : matchingRules().languages,
+			};
+		}
 		await saveInstanceSettings(env, patch);
+		const base = String(env.PUBLIC_BASE_URL || '').replace(/\/$/, '');
+		const token = instanceSettings().telegram?.token;
+		if (patch.brand && token && !env._envBotToken && base) await describeBot(env, token, base);
 		return json({ ok: true, ...view(env) });
 	}
 	return json({ error: 'not_found' }, 404);

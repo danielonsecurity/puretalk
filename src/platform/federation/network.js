@@ -1,0 +1,158 @@
+// src/platform/federation/network.js
+//
+// What the network does for the people who run a server: numbers, a public
+// directory, how matching uses other servers, and shared blocklists.
+
+import { instanceSettings } from '../../config/instance.js';
+import { signedFetch } from './client.js';
+import { serverName } from './keys.js';
+import { activePeers, federationMode, ownUrl, serverDirectory } from './peers.js';
+import { supports } from './protocol.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+// --- numbers ------------------------------------------------------------------------
+
+/** Counts something the network did today: 'match', 'visit_in' or 'visit_out'. Numbers only. */
+export async function countNetwork(env, what) {
+	await env.DB.prepare('INSERT INTO economy_logs (date, type, amount) VALUES (?, ?, 1) ON CONFLICT(date, type) DO UPDATE SET amount = amount + 1')
+		.bind(day(Date.now()), `fed_${what}`)
+		.run()
+		.catch((e) => console.error('[FED-STATS]', e?.message || e));
+}
+
+/** This server right now, as others see it. Visitors and stand-ins count on their own server. */
+export async function hereNow(env, now = Date.now()) {
+	const local = "id NOT IN (SELECT user_id FROM bots) AND id NOT IN (SELECT user_id FROM fed_accounts) AND id NOT LIKE 'fedfed%'";
+	const row = await env.DB.prepare(`SELECT COALESCE(SUM(last_action_ts > ?), 0) online, COALESCE(SUM(state IN ('searching', 'fed_pending')), 0) searching FROM users WHERE (last_action_ts > ? OR state IN ('searching', 'fed_pending')) AND ${local}`)
+		.bind(now - 10 * 60 * 1000, now - 10 * 60 * 1000)
+		.first();
+	return { online: row?.online || 0, searching: row?.searching || 0 };
+}
+
+/** For the admin panel: the network now, and what it did here in the last 7 days. */
+export async function networkStats(env, now = Date.now()) {
+	const [here, others] = await Promise.all([hereNow(env, now), serverDirectory(env)]);
+	const up = others.filter((s) => s.reachable);
+	const sum = (k) => up.reduce((n, s) => n + (s[k] || 0), 0);
+	const { results } = await env.DB.prepare("SELECT date, type, amount FROM economy_logs WHERE date > ? AND type IN ('fed_match', 'fed_visit_in', 'fed_visit_out')").bind(day(now - 7 * DAY_MS)).all();
+	const days = Array.from({ length: 7 }, (_, i) => day(now - (6 - i) * DAY_MS));
+	const of = (type) => days.map((d) => (results || []).find((r) => r.date === d && r.type === type)?.amount || 0);
+	const total = (list) => list.reduce((a, b) => a + b, 0);
+	const matches = of('fed_match');
+	return {
+		here,
+		servers: up.length,
+		online: here.online + sum('online'),
+		searching: here.searching + sum('searching'),
+		week: { matches: total(matches), visitsIn: total(of('fed_visit_in')), visitsOut: total(of('fed_visit_out')) },
+		days: days.map((date, i) => ({ date, matches: matches[i] })),
+	};
+}
+
+// --- directory ----------------------------------------------------------------------
+
+/** What this server says about itself to people choosing one (also in GET /server). */
+export async function selfDescription(env) {
+	const { brand } = await import('../../config/brand.js');
+	const { getLobbyIds } = await import('../../config/lobbies.js');
+	const { nsfwAllowed } = await import('../../config/instance.js');
+	const b = brand(env);
+	return {
+		title: b.name,
+		description: b.tagline,
+		topic: b.topic,
+		languages: b.languages,
+		...(await hereNow(env)),
+		rooms: getLobbyIds().filter((id) => !/jail/.test(id)).length,
+		nsfw: nsfwAllowed(),
+		listed: isListed(env),
+	};
+}
+
+export const isListed = (env) => federationMode(env) === 'open' && instanceSettings().federation?.listed !== false;
+
+/** GET /api/network/directory: open servers that agreed to be listed, this one included. Public. */
+export async function publicDirectory(env) {
+	if (env.FEDERATION === 'off' || federationMode(env) !== 'open') return { servers: [] };
+	const others = (await serverDirectory(env)).filter((s) => s.reachable && s.listed && !s.hidden);
+	const servers = others.map(({ name, url, title, description, topic, languages, online, rooms, nsfw }) => ({ name, url, title, description, topic, languages, online, rooms, nsfw, here: false }));
+	const url = ownUrl(env);
+	if (url && isListed(env)) {
+		const { title, description, topic, languages, online, rooms, nsfw } = await selfDescription(env);
+		servers.unshift({ name: serverName(env), url: (env.WEBAPP_URL || url).replace(/\/$/, ''), title, description, topic, languages, online, rooms, nsfw, here: true });
+	}
+	return { servers: servers.sort((a, b) => (b.online || 0) - (a.online || 0) || a.name.localeCompare(b.name)) };
+}
+
+// --- how matching uses the network --------------------------------------------------
+
+export const NETWORK_WAIT_MS = 20 * 1000;
+
+/** network: 'now' (own members first, then others at once), 'wait' (others after 20 s) or 'off'. */
+export function matchingRules() {
+	const m = instanceSettings().matching || {};
+	return { network: ['wait', 'off'].includes(m.network) ? m.network : 'now', languages: Array.isArray(m.languages) ? m.languages : [] };
+}
+
+/** May someone here be matched with this person from another server? */
+export function networkMatchAllowed(remote) {
+	const { network, languages } = matchingRules();
+	return network !== 'off' && (!languages.length || languages.includes(String(remote?.botLang || '').slice(0, 2)));
+}
+
+// --- shared blocklists --------------------------------------------------------------
+
+/** GET /blocklist (signed): the servers blocked here by hand, when the admin shares them. */
+export async function sharedBlocks(env) {
+	if (!instanceSettings().federation?.shareBlocks) return [];
+	const { results } = await env.DB.prepare("SELECT name, block_reason FROM fed_peers WHERE status = 'blocked' AND blocked_by IS NULL ORDER BY name LIMIT 500").all();
+	return (results || []).map((r) => ({ name: r.name, reason: r.block_reason || null }));
+}
+
+export const followedBlocklists = () => instanceSettings().federation?.followBlocks || [];
+
+async function lift(env, row) {
+	// Only known from the list: forget it. Otherwise it's as before.
+	if (!row.public_key) await env.DB.prepare('DELETE FROM fed_peers WHERE name = ?').bind(row.name).run();
+	else await env.DB.prepare("UPDATE fed_peers SET status = 'approved', blocked_by = NULL, block_reason = NULL WHERE name = ?").bind(row.name).run();
+}
+
+/**
+ * Applies the blocklists this server follows, and lifts what they no longer contain.
+ * A list never touches a server the admin added or blocked themselves, or one whose
+ * list we follow. A list that can't be fetched right now stays as it was.
+ */
+export async function syncBlocklists(env) {
+	const followed = followedBlocklists();
+	const peers = new Map((await activePeers(env)).map((p) => [p.name, p]));
+	const self = serverName(env).toLowerCase();
+	const { results: current } = await env.DB.prepare('SELECT name, public_key, blocked_by FROM fed_peers WHERE blocked_by IS NOT NULL').all();
+	for (const row of current || []) if (!followed.includes(row.blocked_by)) await lift(env, row);
+
+	for (const from of followed) {
+		const peer = peers.get(from);
+		if (!peer || !(await supports(env, peer.url, 'blocklist'))) continue;
+		const { status, data } = await signedFetch(env, 'GET', `${peer.url}/api/federation/v1/blocklist`);
+		if (status !== 200 || !Array.isArray(data.servers)) continue;
+		const { cleanText } = await import('./limits.js');
+		const listed = new Map(
+			data.servers
+				.filter((s) => typeof s?.name === 'string' && /^[a-z0-9.:[\]-]{1,100}$/.test(s.name))
+				.slice(0, 500)
+				.map((s) => [s.name, cleanText(s.reason, 200) || null]),
+		);
+		for (const row of current || []) if (row.blocked_by === from && !listed.has(row.name)) await lift(env, row);
+		for (const [name, reason] of listed) {
+			if (name === self || followed.includes(name)) continue;
+			await env.DB.prepare(
+				`INSERT INTO fed_peers (name, public_key, status, created_at, source, blocked_by, block_reason) VALUES (?, '', 'blocked', ?, 'inbound', ?, ?)
+				 ON CONFLICT(name) DO UPDATE SET status = 'blocked', blocked_by = excluded.blocked_by, block_reason = excluded.block_reason
+				 WHERE fed_peers.source != 'manual' AND (fed_peers.status != 'blocked' OR fed_peers.blocked_by = excluded.blocked_by)`,
+			)
+				.bind(name, Date.now(), from, reason)
+				.run();
+		}
+	}
+}
