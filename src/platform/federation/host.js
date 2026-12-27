@@ -13,7 +13,9 @@
 //   POST /api/federation/v1/media/<ext>   signed: a file one of its users sends here (media.js)
 //   POST /api/federation/v1/match/offer|confirm, /chat/send|end   1-on-1 across servers (match.js)
 
-import { serverKey, verifyRequest } from './keys.js';
+import { MAX_SKEW_MS, serverKey, verifyRequest } from './keys.js';
+import { CAPABILITIES, MIN_PROTOCOL, NETWORK, PROTOCOL, once, refreshInfo } from './protocol.js';
+import { limited, readBody, remoteProfile } from './limits.js';
 import { saveUser, getUser } from '../../lib/db.js';
 import { freshUser } from '../../core/user.js';
 
@@ -29,23 +31,51 @@ export async function getFederatedAccount(env, userId) {
 	return env.DB.prepare('SELECT peer, remote_user_id FROM fed_accounts WHERE user_id = ?').bind(String(userId)).first().catch(() => null);
 }
 
+const REQUESTS_PER_MINUTE = 1200; // from one server
+const NEWCOMERS_PER_MINUTE = 30; // introductions, all together: each makes us fetch an address
+const MAX_BODY_BYTES = 16 * 1024;
+const LEGACY_CHECK_MS = 5 * 60 * 1000;
+
+/**
+ * An old-style signature isn't tied to this server: another one may be passing on what
+ * it was sent. Refuse it from any server known to sign the new way. (One that went back
+ * to an older version is believed when its own https address says so.)
+ */
+async function checkLegacySignature(env, peer) {
+	let signsV2 = !!peer.signs_v2 || String(peer.capabilities || '').includes('"sig2"');
+	const reachable = peer.verified && peer.url;
+	if (reachable && (!(peer.checked_at > Date.now() - LEGACY_CHECK_MS) || (signsV2 && peer.url.startsWith('https://')))) {
+		const info = await refreshInfo(env, peer.url);
+		if (info?.capabilities.includes('sig2')) signsV2 = true;
+		else if (info && peer.url.startsWith('https://')) signsV2 = false;
+	}
+	if (signsV2) throw { status: 401, error: 'signature_outdated' };
+}
+
 async function authorizePeer(env, request, body) {
-	const { name, publicKey } = await verifyRequest(request, body);
-	const peer = await env.DB.prepare('SELECT * FROM fed_peers WHERE name = ?').bind(name).first();
+	const signer = await verifyRequest(env, request, body);
+	const { name, publicKey } = signer;
+	const find = () => env.DB.prepare('SELECT * FROM fed_peers WHERE name = ?').bind(name).first();
+	let peer = await find();
 	if (!peer) {
 		// Unknown servers introduce themselves first (POST /hello), which checks their address.
+		if (await limited(env, 'fedhello', NEWCOMERS_PER_MINUTE)) throw { status: 429, error: 'slow_down' };
 		const { acceptHello } = await import('./peers.js');
 		const status = await acceptHello(env, { name, publicKey }, {});
 		if (status !== 'approved') throw { status: 403, error: 'pending_approval' };
-		return name;
-	}
-	if (peer.public_key !== publicKey) {
+		peer = await find();
+	} else if (peer.public_key !== publicKey) {
 		const { acceptRotatedKey } = await import('./peers.js');
 		if (!(await acceptRotatedKey(env, peer, publicKey))) throw { status: 403, error: 'key_mismatch' };
 	}
 	if (peer.status === 'pending') throw { status: 403, error: 'pending_approval' };
 	if (peer.status !== 'approved') throw { status: 403, error: 'blocked' };
-	await env.DB.prepare('UPDATE fed_peers SET last_seen = ? WHERE name = ?').bind(Date.now(), name).run();
+	if (await limited(env, `fedreq:${name}`, REQUESTS_PER_MINUTE)) throw { status: 429, error: 'slow_down' };
+	if (signer.version < 2) await checkLegacySignature(env, peer);
+	if (!(await once(env, signer.onceKey, 2 * MAX_SKEW_MS))) throw { status: 401, error: 'replayed' };
+	await env.DB.prepare('UPDATE fed_peers SET last_seen = ?, down_until = NULL, signs_v2 = ? WHERE name = ?')
+		.bind(Date.now(), signer.version >= 2 ? 1 : 0, name)
+		.run();
 	return name;
 }
 
@@ -58,14 +88,10 @@ export async function handlePeerAdmin(env, user, data) {
 	return `${status === 'approved' ? '✅ Approved' : '🚫 Blocked'} ${m[2]}`;
 }
 
-const clampAge = (a) => {
-	const n = Number(a);
-	return Number.isFinite(n) && n >= 13 && n <= 99 ? String(Math.floor(n)) : null;
-};
-
 /** Creates or refreshes the local guest account for a remote user. */
 async function upsertGuest(env, peer, remote) {
-	const remoteId = String(remote.id || '').slice(0, 100);
+	const r = remoteProfile(remote);
+	const remoteId = r.id;
 	if (!remoteId) throw { status: 400, error: 'missing_user_id' };
 
 	const existing = await env.DB.prepare('SELECT user_id FROM fed_accounts WHERE peer = ? AND remote_user_id = ?').bind(peer, remoteId).first();
@@ -76,21 +102,19 @@ async function upsertGuest(env, peer, remote) {
 		user.id = userId;
 	}
 
-	// The home server vouches for these; its admin-approved key signs every request.
-	const age = clampAge(remote.age);
-	const nickname = String(remote.nickname || 'Visitor').replace(/[<>]/g, '').slice(0, 32);
+	// The home server vouches for these; its key signs every request.
 	Object.assign(user.profile, {
-		nickname,
-		age: age || user.profile.age || '18',
-		gender: ['m', 'w', 'd', 'a'].includes(remote.gender) ? remote.gender : user.profile.gender || 'a',
-		nsfwEnabled: !!remote.nsfwEnabled && Number(age) >= 18,
-		ageMin: !!remote.nsfwEnabled && Number(age) >= 18 ? 18 : user.profile.ageMin || 13,
-		botLang: typeof remote.botLang === 'string' ? remote.botLang.slice(0, 8) : user.profile.botLang || 'en',
+		nickname: r.nickname || 'Visitor',
+		age: r.age || user.profile.age || '18',
+		gender: remote.gender === r.gender ? r.gender : user.profile.gender || 'a',
+		nsfwEnabled: r.nsfwEnabled,
+		ageMin: r.nsfwEnabled ? 18 : user.profile.ageMin || 13,
+		botLang: r.botLang,
 		setupCompleted: true,
 	});
-	if (typeof remote.bio === 'string') user.profile.bio = remote.bio.slice(0, 300);
-	if (typeof remote.country === 'string') user.profile.country = remote.country.slice(0, 40);
-	user.account_status = remote.verified ? 'registered' : 'guest';
+	if (typeof remote.bio === 'string') user.profile.bio = r.bio;
+	if (typeof remote.country === 'string') user.profile.country = r.country;
+	user.account_status = r.verified ? 'registered' : 'guest';
 	await saveUser(env, userId, user);
 	await env.DB.prepare('UPDATE users SET account_status = ? WHERE id = ?').bind(user.account_status, userId).run();
 	if (!existing) {
@@ -123,8 +147,11 @@ export async function handleFederationRequest(request, env) {
 			key: key.publicKey,
 			url: ownUrl(env),
 			mode: federationMode(env),
+			network: NETWORK,
 			software: 'puretalk',
-			protocol: 1,
+			protocol: PROTOCOL,
+			min_protocol: MIN_PROTOCOL,
+			capabilities: CAPABILITIES,
 			description: String(env.INSTANCE_DESCRIPTION || '').slice(0, 200) || null,
 			online: online?.n || 0,
 			rooms: getLobbyIds().length,
@@ -155,23 +182,29 @@ export async function handleFederationRequest(request, env) {
 		}
 	}
 
-	const body = await request.text();
-	if (body.length > 16 * 1024) return json({ error: 'too_large' }, 413);
+	const parse = (text) => {
+		try {
+			const v = JSON.parse(text || '{}');
+			if (v && typeof v === 'object' && !Array.isArray(v)) return v;
+		} catch {}
+		throw { status: 400, error: 'bad_json' };
+	};
 
 	try {
+		const body = new TextDecoder().decode(await readBody(request, MAX_BODY_BYTES));
 		if (url.pathname === '/api/federation/v1/hello') {
-			const { verifyRequest } = await import('./keys.js');
 			const { acceptHello } = await import('./peers.js');
-			const signer = await verifyRequest(request, body);
-			const status = await acceptHello(env, signer, JSON.parse(body || '{}'));
+			if (await limited(env, 'fedhello', NEWCOMERS_PER_MINUTE)) throw { status: 429, error: 'slow_down' };
+			const signer = await verifyRequest(env, request, body);
+			const status = await acceptHello(env, signer, parse(body));
 			if (status !== 'approved') return json({ error: 'pending_approval', status }, 403);
 			return json({ status, name: (await serverKey(env)).name });
 		}
 
 		const peer = await authorizePeer(env, request, body);
-		const data = JSON.parse(body || '{}');
+		const data = parse(body);
 
-		const MATCH = { '/api/federation/v1/match/offer': 'handleOffer', '/api/federation/v1/match/confirm': 'handleConfirm', '/api/federation/v1/chat/send': 'handleChatSend', '/api/federation/v1/chat/end': 'handleChatEnd', '/api/federation/v1/report': 'handleReport' };
+		const MATCH = Object.assign(Object.create(null), { '/api/federation/v1/match/offer': 'handleOffer', '/api/federation/v1/match/confirm': 'handleConfirm', '/api/federation/v1/chat/send': 'handleChatSend', '/api/federation/v1/chat/end': 'handleChatEnd', '/api/federation/v1/report': 'handleReport' });
 		if (MATCH[url.pathname]) {
 			const m = await import('./match.js');
 			const { status, data: out } = await m[MATCH[url.pathname]](env, peer, data);
@@ -197,7 +230,7 @@ export async function handleFederationRequest(request, env) {
 		}
 		return json({ error: 'not_found' }, 404);
 	} catch (e) {
-		if (e?.status) return json({ error: e.error }, e.status);
+		if (e?.status) return json({ error: e.error, message: e.message }, e.status);
 		console.error('[FEDERATION-HOST]', e?.stack || e);
 		return json({ error: 'internal' }, 500);
 	}

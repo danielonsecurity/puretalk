@@ -712,5 +712,7 @@
     "btn_cbots": "🤖 Bots: {bots}",
     "fed_media_too_big": "⚠️ That file is too big to send to someone on another server (20 MB at most).",
     "fed_media_old_server": "⚠️ {server} runs an older PureTalk that can't receive files yet. Text works.",
+    "fed_delivery_waiting": "⏳ {server} isn't answering right now. Your messages will be sent as soon as it does; we'll keep trying for 10 minutes.",
+    "fed_delivery_failed": "⚠️ Couldn't reach {server}. Your last message may not have arrived.",
     "fed_media_failed": "⚠️ That file couldn't be sent to the other server. Please try again."
 }

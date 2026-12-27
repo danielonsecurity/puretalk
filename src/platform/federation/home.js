@@ -11,7 +11,8 @@
 // behind NAT (a Docker container on a laptop). The link is an outbound socket
 // opened by a driver registered with setFederationLinkDriver (Node server).
 
-import { signRequest, serverName } from './keys.js';
+import { serverName } from './keys.js';
+import { signedPost } from './client.js';
 import { handOver, mediaOf } from './media.js';
 import { getUser } from '../../lib/db.js';
 import { esc } from '../../lib/utils.js';
@@ -68,14 +69,6 @@ export async function getVisit(env, userId) {
 
 const forgetVisit = (userId) => visitCache.delete(String(userId));
 
-async function signedPost(env, url, payload) {
-	const body = JSON.stringify(payload);
-	const headers = { 'Content-Type': 'application/json', ...(await signRequest(env, 'POST', url, body)) };
-	const res = await fetch(url, { method: 'POST', headers, body });
-	const data = await res.json().catch(() => ({}));
-	return { status: res.status, data };
-}
-
 async function say(env, userId, html, buttons) {
 	const { sendMessageHTML } = await import('../../lib/telegram.js');
 	return sendMessageHTML(userId, html, env.BOT_TOKEN, buttons ? { reply_markup: { inline_keyboard: buttons } } : {}).catch(() => null);
@@ -129,7 +122,7 @@ export async function startVisit(env, userId, hostUrl) {
 			country: user.profile?.country,
 			verified: (user.account_status || 'registered') === 'registered',
 		},
-	}).catch((e) => ({ status: 0, data: { error: e?.message } }));
+	});
 
 	if (status !== 200 || !data.token) {
 		const why =
@@ -163,7 +156,7 @@ export async function endVisit(env, userId, { notifyHost = true, reason = null }
 	const visit = await getVisit(env, userId);
 	if (!visit) return false;
 	closeLink(userId);
-	if (notifyHost) await signedPost(env, `${visit.host_url}/api/federation/v1/leave`, { remote_user_id: userId }).catch(() => {});
+	if (notifyHost) await signedPost(env, `${visit.host_url}/api/federation/v1/leave`, { remote_user_id: userId });
 	await env.DB.prepare('DELETE FROM fed_visits WHERE user_id = ?').bind(userId).run();
 	await env.DB.prepare('DELETE FROM fed_msg_map WHERE user_id = ?').bind(userId).run();
 	forgetVisit(userId);
@@ -182,6 +175,7 @@ export async function endVisit(env, userId, { notifyHost = true, reason = null }
 // ---------------------------------------------------------------------------
 
 const links = new Map(); // userId -> { ws, open, queue, timer, closing }
+const unsent = new Map(); // userId -> frames that were waiting when the link dropped
 
 function wsUrl(visit) {
 	return `${visit.host_url.replace(/^http/, 'ws')}/api/ws?token=${encodeURIComponent(visit.token)}`;
@@ -199,7 +193,8 @@ export async function openLinkWith(driver, env, visit, { initial = false } = {})
 	const existing = links.get(userId);
 	if (existing && !existing.closing) return existing;
 
-	const link = { ws: null, open: false, queue: [], timer: null, closing: false, retry: existing?.retry || 0 };
+	const link = { ws: null, open: false, queue: unsent.get(userId) || [], timer: null, closing: false, retry: existing?.retry || 0 };
+	unsent.delete(userId);
 	links.set(userId, link);
 	const ws = driver(wsUrl(visit));
 	link.ws = ws;
@@ -227,6 +222,7 @@ export async function openLinkWith(driver, env, visit, { initial = false } = {})
 		if (links.get(userId) !== link) return;
 		links.delete(userId);
 		if (link.closing) return;
+		if (link.queue.length) unsent.set(userId, link.queue.slice(-50));
 		// Unexpected drop: reconnect while the visit lasts.
 		link.retry = Math.min((link.retry || 0) + 1, 6);
 		setTimeout(async () => {
@@ -246,6 +242,7 @@ export function closeLink(userId) {
 }
 
 export function closeLinkHere(userId) {
+	unsent.delete(String(userId));
 	const link = links.get(String(userId));
 	if (!link) return;
 	link.closing = true;
@@ -342,8 +339,38 @@ function hostFile(visit, url) {
 function absolutize(visit, media) {
 	if (!media) return media;
 	const fix = (u) => (typeof u === 'string' && u.startsWith('/') ? `${visit.host_url}${u}` : u);
-	return { ...media, url: fix(media.url), thumb_url: fix(media.thumb_url) };
+	return { ...media, url: safeUrl(fix(media.url)), thumb_url: safeUrl(fix(media.thumb_url)) };
 }
+
+// What a host sends is shown here, on our address and in our bot's chat: links must be
+// ordinary links, and its buttons must never do anything on this server.
+const HOST_BUTTON = '~';
+const safeUrl = (u) => (typeof u === 'string' && /^(https?:\/\/|tg:\/\/)/i.test(u) ? u : undefined);
+const label = (b) => String((typeof b === 'string' ? b : b?.text) ?? '').slice(0, 200);
+const rowsOf = (rows) => (Array.isArray(rows) ? rows.filter(Array.isArray).slice(0, 100) : []);
+
+/**
+ * A host's inline buttons, with only text, callback_data and url. On Telegram, where a
+ * button stays pressable after the visit, its data is marked as the host's.
+ */
+export function safeInlineKeyboard(markup, { mark = false } = {}) {
+	const rows = rowsOf(markup?.inline_keyboard)
+		.map((row) =>
+			row.flatMap((b) => {
+				const text = label(b);
+				if (!text) return [];
+				if (safeUrl(b.url)) return [{ text, url: safeUrl(b.url) }];
+				if (typeof b.callback_data !== 'string') return [];
+				const callback_data = (mark ? HOST_BUTTON : '') + b.callback_data;
+				return new TextEncoder().encode(callback_data).length <= 64 ? [{ text, callback_data }] : [];
+			}),
+		)
+		.filter((row) => row.length);
+	return rows.length ? { inline_keyboard: rows } : undefined;
+}
+
+/** A host's reply keyboard: labels only (no contact or location requests, no web apps). */
+const safeKeyboard = (k) => (k?.keyboard ? { keyboard: rowsOf(k.keyboard).map((row) => row.map((b) => ({ text: label(b) })).filter((b) => b.text)), one_time: !!k.one_time } : null);
 
 async function applyEvent(env, userId, ev) {
 	const visit = await getVisit(env, userId);
@@ -368,21 +395,22 @@ async function applyEvent(env, userId, ev) {
 		case 'chat_action':
 			if (web) {
 				const { deliverToWeb } = await import('../realtime.js');
-				await deliverToWeb(env, userId, [{ ...ev, federation: { host: visit.host_name, home: serverName(env) } }]);
+				await deliverToWeb(env, userId, [{ ...ev, ...('url' in ev ? { url: safeUrl(ev.url) } : {}), federation: { host: visit.host_name, home: serverName(env) } }]);
 			} else if (ev.type === 'chat_action') {
 				const { tg } = await import('../../lib/telegram.js');
 				await tg('sendChatAction', { chat_id: userId, action: ev.action || 'typing' }, env.BOT_TOKEN).catch(() => {});
 			}
 			return;
 		case 'reply_keyboard': {
+			const keyboard = safeKeyboard(ev.keyboard);
 			if (web) {
 				const store = await import('../web/store.js');
 				const { deliverToWeb } = await import('../realtime.js');
-				await store.setReplyKeyboard(env, userId, ev.keyboard);
-				await deliverToWeb(env, userId, [ev]);
-			} else if (ev.keyboard?.keyboard) {
+				await store.setReplyKeyboard(env, userId, keyboard);
+				await deliverToWeb(env, userId, [{ type: 'reply_keyboard', keyboard }]);
+			} else if (keyboard) {
 				const { tg } = await import('../../lib/telegram.js');
-				await tg('sendMessage', { chat_id: userId, text: '⌨️', reply_markup: { keyboard: ev.keyboard.keyboard, resize_keyboard: true } }, env.BOT_TOKEN).catch(() => {});
+				await tg('sendMessage', { chat_id: userId, text: '⌨️', reply_markup: { keyboard: keyboard.keyboard, resize_keyboard: true } }, env.BOT_TOKEN).catch(() => {});
 			}
 			return;
 		}
@@ -423,7 +451,7 @@ async function applyMessage(env, visit, m, web) {
 			text: m.text,
 			media,
 			dice: m.dice,
-			reply_markup: m.reply_markup,
+			reply_markup: safeInlineKeyboard(m.reply_markup),
 			reply_to_message_id: replyTo,
 			edit_date: m.edit_date,
 			meta: { ...(m.meta || {}), fed: visit.host_name },
@@ -439,7 +467,7 @@ async function applyMessage(env, visit, m, web) {
 	// Telegram user at home: rebuild the message with Bot API calls.
 	const { tg } = await import('../../lib/telegram.js');
 	const token = env.BOT_TOKEN;
-	const reply_markup = m.reply_markup?.inline_keyboard ? { inline_keyboard: m.reply_markup.inline_keyboard } : undefined;
+	const reply_markup = safeInlineKeyboard(m.reply_markup, { mark: true });
 	if (known) {
 		const res = media
 			? await tg('editMessageCaption', { chat_id: userId, message_id: known.local_msg_id, caption: m.html, parse_mode: 'HTML', reply_markup }, token)
@@ -525,12 +553,26 @@ export async function interceptMessage(env, msg) {
  * during a visit, forwards presses on host messages to the host.
  */
 export async function interceptCallback(env, cb) {
-	const data = String(cb.data || '');
+	const marked = String(cb.data || '').startsWith(HOST_BUTTON);
+	const data = String(cb.data || '').slice(marked ? HOST_BUTTON.length : 0);
 	const userId = await uuidOf(env, cb.message.chat.id);
 	const answer = async (text) => {
 		const { answerCallback } = await import('../../lib/telegram.js');
 		await answerCallback(cb.id, env.BOT_TOKEN, text).catch(() => {});
 	};
+
+	// A button another server sent works there or not at all, however it's named.
+	if (marked || cb._fromHost) {
+		const visit = await getVisit(env, userId);
+		const remote = visit && (!cb._fromHost || cb._fromHost === visit.host_name) ? await remoteIdFor(env, userId, Number(cb.message.message_id)) : null;
+		if (!remote) {
+			await answer('🌐 That was on another server. Your visit there is over.');
+			return true;
+		}
+		if (!String(cb.id).startsWith('web:')) await answer();
+		await forward(env, visit, { type: 'callback', message_id: remote, data });
+		return true;
+	}
 
 	if (data === 'fed_menu') {
 		await answer();

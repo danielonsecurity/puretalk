@@ -12,8 +12,10 @@
 // (never the sender's word), so nothing that runs in a browser can be stored.
 
 import { signRequest } from './keys.js';
-import { extOf, getTelegramFilePath } from '../web/media.js';
-import { CONTENT_TYPES, keyOfOwnMedia, readMedia, storeMedia } from '../storage.js';
+import { peerInfo } from './protocol.js';
+import { limited, readBody } from './limits.js';
+import { extOf, getTelegramFilePath, proxyUrlFor } from '../web/media.js';
+import { CONTENT_TYPES, keyOfOwnMedia, mediaOrigins, readMedia, storeMedia } from '../storage.js';
 
 export const MAX_FED_MEDIA_BYTES = 20 * 1024 * 1024; // what Telegram lets a bot download
 const FILES_PER_MINUTE = 60; // from one server
@@ -43,6 +45,32 @@ export function putMedia(msg, { kind, url, emoji, name }) {
 	else msg[kind] = { file_id: url, emoji: typeof emoji === 'string' ? emoji.slice(0, 8) : undefined, file_name: cleanName(name) };
 	msg._webMedia = true;
 	return msg;
+}
+
+/** A link the other server can fetch, for one that can't take the file itself. */
+export async function peerLink(env, ref) {
+	if (/^https?:\/\//.test(ref)) return ref;
+	const base = String(env.PUBLIC_BASE_URL || '').replace(/\/$/, '');
+	return `${base}${ref.startsWith('/') ? ref : await proxyUrlFor(env, ref)}`;
+}
+
+/**
+ * May a media link from server `peer` be shown? Opening one tells its host the reader's
+ * IP address, so only our own copies, the GIF services, and the sending server itself.
+ */
+export function mediaUrlAllowed(env, peer, url) {
+	if (typeof url !== 'string' || url.length > 2048) return false;
+	let u;
+	try {
+		u = new URL(url);
+	} catch {
+		return false;
+	}
+	if (u.username || u.password) return false;
+	if (mediaOrigins(env).includes(u.origin)) return true;
+	if (u.host === peer) return u.protocol === 'https:' || u.protocol === 'http:';
+	if (u.protocol !== 'https:') return false;
+	return u.host === 'i.giphy.com' || /^media\d*\.giphy\.com$/.test(u.host) || u.host === 'media.redgifs.com';
 }
 
 /** The file behind a reference of ours: { bytes, ext }, { error }, or null for someone else's URL (GIPHY). */
@@ -79,10 +107,13 @@ export async function handOver(env, serverUrl, { kind, ref }) {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/octet-stream', ...(await signRequest(env, 'POST', url, file.bytes)) },
 			body: file.bytes,
+			redirect: 'manual',
 			signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
 		});
-		// An older server has no such address: it takes this for an oversized or badly signed request.
-		if ([401, 404, 413].includes(res.status)) return { error: 'unsupported' };
+		if (res.status === 404) return { error: 'unsupported' }; // no storage there
+		// A server from before protocol 2 may not know this address, and takes it for an oversized or badly signed request.
+		if ([401, 413].includes(res.status) && !((await peerInfo(env, serverUrl))?.protocol >= 2)) return { error: 'unsupported' };
+		if (res.status === 413) return { error: 'too_big' };
 		const data = await res.json().catch(() => ({}));
 		return res.ok && /^https?:\/\//.test(data.url || '') ? { url: data.url } : { error: 'failed' };
 	} catch (e) {
@@ -96,25 +127,13 @@ export async function receiveMedia(env, request, authorize) {
 	const ext = new URL(request.url).pathname.split('/').pop();
 	if (!CONTENT_TYPES[ext]) return { status: 415, data: { error: 'unsupported_type' } };
 	// Before reading a large body: is it a server we know at all?
-	const claimed = await env.DB.prepare("SELECT 1 FROM fed_peers WHERE name = ? AND status = 'approved'").bind(request.headers.get('X-PT-Server') || '').first();
+	const claimed = await env.DB.prepare("SELECT 1 FROM fed_peers WHERE name = ? AND status = 'approved'").bind((request.headers.get('X-PT-Server') || '').toLowerCase()).first();
 	if (!claimed) return { status: 403, data: { error: 'unknown_server' } };
-	if (Number(request.headers.get('Content-Length') || 0) > MAX_FED_MEDIA_BYTES) return { status: 413, data: { error: 'too_large' } };
-	const bytes = new Uint8Array(await request.arrayBuffer());
-	if (bytes.byteLength > MAX_FED_MEDIA_BYTES) return { status: 413, data: { error: 'too_large' } };
+	const bytes = await readBody(request, MAX_FED_MEDIA_BYTES);
 	if (!bytes.byteLength) return { status: 400, data: { error: 'empty' } };
 	const peer = await authorize(bytes);
 
-	const minute = Math.floor(Date.now() / 60000) * 60;
-	const row = await env.DB.prepare(
-		`INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
-		 ON CONFLICT(key) DO UPDATE SET
-			count = CASE WHEN rate_limits.window_start = excluded.window_start THEN rate_limits.count + 1 ELSE 1 END,
-			window_start = excluded.window_start
-		 RETURNING count`,
-	)
-		.bind(`fedmedia:${peer}`, minute)
-		.first();
-	if ((row?.count || 0) > FILES_PER_MINUTE) return { status: 429, data: { error: 'slow_down' } };
+	if (await limited(env, `fedmedia:${peer}`, FILES_PER_MINUTE)) return { status: 429, data: { error: 'slow_down' } };
 
 	const url = await storeMedia(env, `${crypto.randomUUID()}.${ext}`, bytes);
 	return url ? { status: 200, data: { url } } : { status: 404, data: { error: 'no_storage' } };

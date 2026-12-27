@@ -475,7 +475,7 @@ export async function deleteBotAsStaff(env, actor, botId) {
 export async function peerList(env, actor) {
 	need(actor);
 	const { results } = await env.DB.prepare(
-		`SELECT p.name, p.url, p.status, p.remote_status, p.remote_mode, p.source, p.verified, p.last_error, p.public_key, p.created_at, p.last_seen,
+		`SELECT p.name, p.url, p.status, p.remote_status, p.remote_mode, p.source, p.verified, p.last_error, p.public_key, p.created_at, p.last_seen, p.protocol,
 		        (SELECT COUNT(*) FROM fed_accounts f WHERE f.peer = p.name) visitors
 		 FROM fed_peers p ORDER BY p.status = 'pending' DESC, p.last_seen DESC`,
 	).all();

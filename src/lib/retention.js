@@ -10,6 +10,8 @@
 //   cooldowns, user_sessions      when expired
 //   blurred circles (kv_store)    48 h    (video ids of circles re-sent blurred to Telegram)
 //   fed_msg_map                   when the visit ends
+//   fed_outbox                    10 min  (messages another server hasn't taken yet)
+//   fed_seen                      when expired (10 min to 1 h)
 
 export const MAP_RETENTION_MS = 48 * 60 * 60 * 1000;
 const BATCH = 20000;
@@ -54,6 +56,8 @@ export async function purgeOldMedia(env, now = Date.now()) {
 export async function purgeEphemeral(env, now = Date.now()) {
 	const out = {};
 	const cut = now - MAP_RETENTION_MS;
+	await run(env, 'DELETE FROM fed_seen WHERE expires_at < ?', now);
+	await run(env, 'DELETE FROM fed_outbox WHERE created_at < ?', now - 20 * 60 * 1000);
 	for (const table of ['message_maps', 'message_links']) {
 		let n = 0;
 		// Global ids embed their creation time: gmsg_<ms>_..., game_q_<ms>_...

@@ -3,6 +3,11 @@
 Users of one PureTalk instance can **visit** another: match with its people,
 join its lounges and play its games, while keeping their own account at home.
 
+The protocol itself is specified in [PROTOCOL.md](PROTOCOL.md), so that other
+software can join the network too; there are small example servers in
+[JavaScript](../examples/federation/tiny-server.mjs) and
+[Python](../examples/federation/tiny_server.py).
+
 ```
  your browser / Telegram ──► HOME instance ══ outbound WebSocket ══► HOST instance
  (unchanged apps)            (e.g. Docker on a laptop)               (e.g. puretalk.chat)
@@ -38,8 +43,8 @@ with, and you can be matched with someone there while both of you stay home.
 
 1. Your server offers you to its peers (`POST /api/federation/v1/match/offer`)
    with what matching needs (age, gender, NSFW, language, filters of a
-   targeted search) and how to show you (name, bio, country). People still
-   waiting are offered again every minute.
+   targeted search). Your name, bio and country only travel once a match is
+   confirmed. People still waiting are offered again every minute.
 2. A peer with someone fitting reserves them for 30 seconds and answers with
    their profile. Your server takes you out of its queue only if you're still
    searching, and confirms (`/match/confirm`); otherwise the reservation lapses.
@@ -55,8 +60,15 @@ with, and you can be matched with someone there while both of you stay home.
    (`/chat/end`) and your partner gets the usual "left" message.
 
 Replies thread on both sides: each message keeps the id its author's server
-gave it. A server offers someone to at most five random peers at a time, in
-parallel; the first fitting answer wins and the others are released.
+gave it. When you start searching, up to 15 servers are asked, five at a time: first
+those that offered someone in the last 3 minutes (they probably still have them
+waiting), then those heard from lately. Servers that didn't answer are left out for 2
+minutes. The first fitting answer wins at once, and the others are released.
+
+A message the other server doesn't take (no answer, overloaded) is kept in
+`fed_outbox` and sent again after 2, 5 and 15 seconds and then every minute, in order,
+for 10 minutes. After that it's deleted and you're told. The other server shows each
+message once, however often it arrives.
 
 Blocks and "next" skips count across servers: someone you blocked or skipped
 keeps the same stand-in, so you aren't matched again, whichever side searches.
@@ -75,14 +87,21 @@ A server is named after its address: the host (and port) of its
 `PUBLIC_BASE_URL`, e.g. `chat.example.com` or `203.0.113.5:8787`. An IP
 address works as well as a domain; a plain-`http` address works too, but its
 traffic isn't encrypted. Each server has an Ed25519 key pair created on first
-start (`kv_store.federation_key`) and signs every server-to-server request; the
-receiver checks the signature and a 5 minute time window.
+start (`kv_store.federation_key`) and signs every server-to-server request. A
+signature is good for one server, once, within 5 minutes.
+
+Servers from before protocol 2 sign without saying who the request is for. They're
+still accepted, but an old-style signature is refused from any server known to sign
+the new way. Once every server you care about is updated, set
+`FEDERATION_LEGACY_SIGNATURES=off`.
 
 A signature alone doesn't prove a name, so before a server is trusted its
 address must serve the same name and key (`GET /api/federation/v1/server`).
 That's checked when a server introduces itself (`POST /api/federation/v1/hello`)
 and for every server learned from someone else, at its own address. A trusted
-server's key is pinned; a different key later is refused.
+server's key is pinned; a different key later is only accepted when the server's own
+`https` address serves it. A server without a checked address (behind NAT) that lost its
+key has to be removed by the admin before it can introduce itself again.
 
 The admin chooses the mode (admin panel → Federation):
 
@@ -111,11 +130,14 @@ Everything can be done in the admin panel; these are the optional defaults.
 | `FEDERATION_HOSTS` | Servers to always connect to, comma-separated, in either mode |
 | `FEDERATION_AUTO_APPROVE` | Server names accepted without approval, or `*` (testing) |
 | `FEDERATION_NAME` | Only if the name must differ from the address host; others check that they match, so normally leave it unset |
+| `FEDERATION_LEGACY_SIGNATURES=off` | Refuse servers from before protocol 2 |
 | `FEDERATION=off` | Turn federation off |
 
-Visiting is available from Node servers (Docker/VPS) today. Cloudflare
-deployments can be hosts; acting as a home there needs an outbound socket per
-visiting user (a Durable Object) and is not built yet.
+Visiting works from Node servers and Cloudflare alike (there, the visitor's own
+`UserHub` Durable Object holds the link).
+
+The server you visit isn't trusted by yours: its links are checked, and its buttons only
+ever act there, also after the visit.
 
 ## Media
 

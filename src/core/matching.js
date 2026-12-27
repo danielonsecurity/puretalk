@@ -30,7 +30,11 @@ export function ageInRange(theirAgeStr, minAge, maxAge) {
 // ============================================================
 // FIND A MATCH (Core Engine)
 // ============================================================
-export async function findMatch(env, chatId, user) {
+/**
+ * @param {{ remote?: boolean }} opts remote: for someone on another server. Only people waiting in
+ *   the queue who live here, and nothing about them changes until the match is confirmed.
+ */
+export async function findMatch(env, chatId, user, { remote = false } = {}) {
 	const { GENDERS } = await import('../config/constants.js');
 
 	const useMyFilters = user.wallet?.oneShotFilter === true;
@@ -44,7 +48,7 @@ export async function findMatch(env, chatId, user) {
 
 	const { results } = await env.DB.prepare(
 		`SELECT id FROM users
-		 WHERE (state = 'searching' OR (state = 'in_group' AND looking_since > 0)) AND gender IN (${genderPlaceholders}) AND id != ?
+		 WHERE ${remote ? "state = 'searching' AND id NOT IN (SELECT user_id FROM fed_accounts)" : "(state = 'searching' OR (state = 'in_group' AND looking_since > 0))"} AND gender IN (${genderPlaceholders}) AND id != ?
 		   AND id NOT IN (SELECT user_id FROM jail_sentences WHERE expires_at = 0 OR expires_at > ?)
 		 ORDER BY (boost_until > ?) DESC`, // a match boost (shop) puts you first
 	)
@@ -116,6 +120,7 @@ export async function findMatch(env, chatId, user) {
 		}
 
 		if (iAcceptThem && theyAcceptMe && iAgeOk && theyAgeOk) {
+			if (remote) return candId;
 			user.wallet.oneShotFilter = false;
 			if (cand.wallet?.oneShotFilter) {
 				cand.wallet.oneShotFilter = false;

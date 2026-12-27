@@ -14,16 +14,16 @@
 //   private  only servers the admin added (or approved after they asked);
 //            nothing is learned from others, and our peers aren't shared.
 
-import { serverKey, serverName, signRequest } from './keys.js';
+import { serverKey, serverName } from './keys.js';
+import { signedFetch } from './client.js';
+import { PROTOCOL, fetchServerInfo, incompatibility, nameOf, rememberInfo } from './protocol.js';
 import { instanceSettings } from '../../config/instance.js';
 
-const TIMEOUT_MS = 8000;
 const MAX_PEERS = 500;
+const MAX_PENDING = 50;
 const DISCOVER_PER_RUN = 25;
 const MAINTENANCE_EVERY_MS = 30 * 60 * 1000;
 const SOURCE_RANK = { inbound: 0, discovered: 1, seed: 2, manual: 3 };
-
-const json = async (res) => res.json().catch(() => ({}));
 
 export function federationMode(env) {
 	// The admin's choice (setup / admin panel), then the environment, then open.
@@ -50,38 +50,12 @@ export function normalizeUrl(input) {
 	}
 }
 
-export const nameOf = (url) => new URL(url).host.toLowerCase();
-
 export function ownUrl(env) {
 	return normalizeUrl(env.PUBLIC_BASE_URL);
 }
 
 async function getPeer(env, name) {
 	return env.DB.prepare('SELECT * FROM fed_peers WHERE name = ?').bind(name).first();
-}
-
-/** GET <url>/api/federation/v1/server, checked: the server must call itself by its address. */
-export async function fetchServerInfo(url) {
-	let res;
-	try {
-		res = await fetch(`${url}/api/federation/v1/server`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-	} catch (e) {
-		throw { error: 'unreachable', message: `${nameOf(url)} is not reachable (${e?.name || 'network error'})` };
-	}
-	if (!res.ok) throw { error: 'not_puretalk', message: `${nameOf(url)} answered HTTP ${res.status}: is it a PureTalk server?` };
-	const info = await json(res);
-	if (info.software !== 'puretalk' || !info.key || !info.name) throw { error: 'not_puretalk', message: `${nameOf(url)} is not a PureTalk server.` };
-	if (String(info.name).toLowerCase() !== nameOf(url)) {
-		throw { error: 'name_mismatch', message: `${nameOf(url)} calls itself "${info.name}". Its FEDERATION_NAME must match its address.` };
-	}
-	return { name: nameOf(url), key: info.key, mode: info.mode || 'open', url };
-}
-
-async function signedFetch(env, method, url, payload) {
-	const body = payload === undefined ? '' : JSON.stringify(payload);
-	const headers = { ...(await signRequest(env, method, url, body)), ...(body ? { 'Content-Type': 'application/json' } : {}) };
-	const res = await fetch(url, { method, headers, body: body || undefined, signal: AbortSignal.timeout(TIMEOUT_MS) });
-	return { status: res.status, data: await json(res) };
 }
 
 async function savePeer(env, existing, row) {
@@ -108,7 +82,8 @@ async function savePeer(env, existing, row) {
 export async function acceptRotatedKey(env, peer, presentedKey) {
 	if (!peer?.url?.startsWith('https://')) return false;
 	const info = await fetchServerInfo(peer.url).catch(() => null);
-	if (!info?.key || info.key !== presentedKey) return false;
+	// It must be that server's own address, not just any address serving this key.
+	if (info?.name !== peer.name || info.key !== presentedKey) return false;
 	await env.DB.prepare('UPDATE fed_peers SET public_key = ?, verified = 1, last_error = NULL WHERE name = ?').bind(presentedKey, peer.name).run();
 	console.log(`[FEDERATION] ${peer.name} has a new key; its https address confirms it`);
 	return true;
@@ -125,6 +100,9 @@ export async function introduce(env, url, source = 'manual') {
 	const me = await serverKey(env);
 	if (info.name === serverName(env).toLowerCase() || info.key === me.publicKey) throw { error: 'self', message: 'That is this server.' };
 
+	const problem = incompatibility(info);
+	if (problem) throw { error: 'incompatible', message: problem };
+
 	const existing = await getPeer(env, info.name);
 	if (existing && existing.public_key !== info.key && existing.verified && !(url.startsWith('https://') && (await acceptRotatedKey(env, { ...existing, url }, info.key)))) {
 		// A pinned server suddenly has a different key, and not over https: refuse until an admin removes the old entry.
@@ -140,14 +118,13 @@ export async function introduce(env, url, source = 'manual') {
 	let lastError = null;
 	const mine = ownUrl(env);
 	if (mine && (mine.startsWith('https://') || url.startsWith('http://'))) {
-		try {
+		{
 			const { status, data } = await signedFetch(env, 'POST', `${url}/api/federation/v1/hello`, { url: mine });
-			if (status === 200) remoteStatus = data.status || 'approved';
+			if (status === 0) lastError = `hello failed (${data.error})`;
+			else if (status === 200) remoteStatus = data.status || 'approved';
 			else if (data.error === 'pending_approval') remoteStatus = 'pending';
 			else if (data.error === 'blocked') remoteStatus = 'blocked';
 			else lastError = data.message || data.error || `HTTP ${status}`;
-		} catch (e) {
-			lastError = `hello failed (${e?.name || 'network error'})`;
 		}
 	} else {
 		lastError = 'This server has no public address (PUBLIC_BASE_URL), so others can only be visited, not introduced to.';
@@ -167,33 +144,42 @@ export async function introduce(env, url, source = 'manual') {
 		remote_mode: info.mode === 'private' ? 'private' : 'open',
 	};
 	await savePeer(env, existing, row);
+	await rememberInfo(env, info);
 	return row;
 }
 
 /** Someone introduced themselves (POST /hello). Returns our status for them. */
 export async function acceptHello(env, { name, publicKey }, body) {
 	const claimed = normalizeUrl(body?.url);
+	// Before anything is looked up or changed: only a server's own address says anything about it.
+	if (claimed && nameOf(claimed) !== name) throw { status: 400, error: 'name_mismatch', message: 'X-PT-Server must be the host of url' };
 	const existing = await getPeer(env, name);
 	if (existing?.status === 'blocked') throw { status: 403, error: 'blocked' };
-	if (existing?.verified && existing.public_key !== publicKey && !(await acceptRotatedKey(env, { ...existing, url: claimed || existing.url }, publicKey))) {
-		throw { status: 403, error: 'key_mismatch' };
-	}
 
-	// Check that the address really belongs to the caller.
-	let verified = 0;
-	let remoteMode = existing?.remote_mode || null;
-	if (claimed) {
-		if (nameOf(claimed) !== String(name).toLowerCase()) throw { status: 400, error: 'name_mismatch', message: 'X-PT-Server must be the host of url' };
-		const info = await fetchServerInfo(claimed).catch((e) => ({ error: e.error }));
-		if (info.key && info.key !== publicKey) throw { status: 403, error: 'key_mismatch' };
-		verified = info.key ? 1 : 0;
-		remoteMode = info.mode === 'private' ? 'private' : 'open';
+	const info = claimed ? await fetchServerInfo(claimed).catch(() => null) : null;
+	if (info && info.key !== publicKey) throw { status: 403, error: 'key_mismatch' };
+	if (existing && existing.public_key !== publicKey) {
+		// A known name with another key. Its address has to confirm it; for a server that never
+		// had a checked address (behind NAT) nothing can, so its admin here removes the old entry.
+		const proven = existing.verified ? await acceptRotatedKey(env, { ...existing, url: claimed || existing.url }, publicKey) : !!info;
+		if (!proven) throw { status: 403, error: 'key_mismatch' };
 	}
+	if (info) {
+		const problem = incompatibility(info);
+		if (problem) throw { status: 400, error: 'incompatible', message: problem };
+	}
+	const verified = info ? 1 : 0;
+	const remoteMode = info ? (info.mode === 'private' ? 'private' : 'open') : existing?.remote_mode || null;
 
 	const auto = (env.FEDERATION_AUTO_APPROVE || '').split(',').map((s) => s.trim());
 	const open = federationMode(env) === 'open';
 	const status =
 		existing?.status === 'approved' || auto.includes('*') || auto.includes(name) || (open && verified) ? 'approved' : existing?.status || 'pending';
+	if (!existing) {
+		// Nobody can fill the list (or the admin's inbox) with made-up servers.
+		const { n, waiting } = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(status = 'pending'), 0) AS waiting FROM fed_peers").first();
+		if (n >= MAX_PEERS || (status === 'pending' && waiting >= MAX_PENDING)) throw { status: 429, error: 'too_many_servers' };
+	}
 	await savePeer(env, existing, {
 		name,
 		url: claimed || existing?.url || null,
@@ -205,6 +191,7 @@ export async function acceptHello(env, { name, publicKey }, body) {
 		last_error: null,
 		remote_mode: remoteMode,
 	});
+	if (info) await rememberInfo(env, info);
 	if (status === 'pending' && !existing) await notifyAdminOfPeer(env, name, claimed, publicKey);
 	return status;
 }
@@ -228,10 +215,13 @@ async function notifyAdminOfPeer(env, name, url, publicKey) {
 export async function activePeers(env) {
 	const privateOnly = federationMode(env) === 'private' ? "AND source IN ('manual', 'inbound')" : '';
 	const { results } = await env.DB.prepare(
-		`SELECT name, url, public_key, source FROM fed_peers
-		 WHERE status = 'approved' AND url IS NOT NULL AND (remote_status IS NULL OR remote_status = 'approved') ${privateOnly}
+		`SELECT name, url, public_key, source, last_seen, last_offer_at, down_until FROM fed_peers
+		 WHERE status = 'approved' AND url IS NOT NULL AND (remote_status IS NULL OR remote_status = 'approved')
+		   AND (min_protocol IS NULL OR min_protocol <= ?) ${privateOnly}
 		 ORDER BY name`,
-	).all();
+	)
+		.bind(PROTOCOL)
+		.all();
 	return results || [];
 }
 
@@ -296,7 +286,7 @@ export async function discover(env) {
 	let added = 0;
 	for (const peer of await activePeers(env)) {
 		if (added >= DISCOVER_PER_RUN) break;
-		const { status, data } = await signedFetch(env, 'GET', `${peer.url}/api/federation/v1/peers`).catch(() => ({ status: 0, data: {} }));
+		const { status, data } = await signedFetch(env, 'GET', `${peer.url}/api/federation/v1/peers`);
 		if (status !== 200 || !Array.isArray(data.peers)) continue;
 		for (const p of data.peers) {
 			if (added >= DISCOVER_PER_RUN) break;

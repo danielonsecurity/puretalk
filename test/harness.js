@@ -205,7 +205,7 @@ export async function createHarness(extraEnv = {}) {
 					const c = calls[i];
 					const kb = c.body.reply_markup?.inline_keyboard;
 					if (!kb) continue;
-					const b = kb.flat().find((x) => x.callback_data?.startsWith(prefix));
+					const b = kb.flat().find((x) => x.callback_data?.replace(/^~/, '').startsWith(prefix)); // ~: sent by a server they visit
 					if (b) return { callback_data: b.callback_data, message_id: c.body.message_id || c.result?.message_id || 1 };
 				}
 				return null;

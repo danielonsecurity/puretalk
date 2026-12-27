@@ -230,6 +230,7 @@ async function handleCallbackFrame(env, userId, frame, ctx) {
 		data,
 		message: toTelegramMessage(userId, stored),
 		_transport: 'web',
+		_fromHost: stored.meta?.fed, // sent by a server they were visiting (federation/home.js)
 	};
 	const { handleCallback } = await import('../../handlers/callback.js');
 	await handleCallback(cb, env, ctx);

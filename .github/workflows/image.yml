@@ -36,6 +36,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: python3 -m pip install --user --break-system-packages cryptography # examples/federation/tiny_server.py
       - run: npm test
 
   image:

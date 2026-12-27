@@ -20,17 +20,24 @@
 
 import { getUser, saveUser } from '../../lib/db.js';
 import { freshUser } from '../../core/user.js';
-import { signRequest } from './keys.js';
-import { MEDIA_KINDS, handOver, mediaOf, putMedia } from './media.js';
+import { signedPost } from './client.js';
+import { limited, remoteProfile } from './limits.js';
+import { MEDIA_KINDS, mediaOf, mediaUrlAllowed, putMedia } from './media.js';
+import { deliver, outboxTick } from './outbox.js';
+import { once, supports, undoOnce } from './protocol.js';
 
 const STANDIN_PREFIX = 'fedfed'; // stand-in ids look like 'fedfed..-....-4...-....-............'
 const PENDING_MS = 30_000;
 const OFFER_EVERY_MS = 60_000;
 const OFFERS_PER_TICK = 10;
-const OFFER_FANOUT = 5;
-const TIMEOUT_MS = 6000;
+const OFFER_FANOUT = 5; // servers asked at the same time
+const OFFER_SERVERS = 15; // servers asked when someone starts searching
+const HINT_MS = 3 * 60 * 1000; // a server that offered someone this recently probably still has them waiting
+const DOWN_MS = 2 * 60 * 1000;
+const OFFER_TIMEOUT_MS = 6000;
+const OFFERS_PER_MINUTE = 300; // from one server
+const MAX_RESERVED = 20; // people here one server may hold at a time
 
-const json = async (res) => res.json().catch(() => ({}));
 const ctxWait = (p) => (globalThis.ctx?.waitUntil ? globalThis.ctx.waitUntil(p) : p);
 
 // --- stand-ins ------------------------------------------------------------------
@@ -73,30 +80,8 @@ export function publicProfile(user) {
 	};
 }
 
-const clampAge = (a) => {
-	const n = Number(a);
-	return Number.isFinite(n) && n >= 13 && n <= 99 ? String(Math.floor(n)) : null;
-};
-const clean = (s, n) => String(s || '').replace(/[<>]/g, '').slice(0, n);
-
-function remoteProfile(remote) {
-	const age = clampAge(remote?.age);
-	return {
-		id: clean(remote?.id, 100),
-		nickname: clean(remote?.nickname, 24) || 'Anon',
-		age: age || '18',
-		gender: ['m', 'w', 'd', 'a'].includes(remote?.gender) ? remote.gender : 'a',
-		nsfwEnabled: !!remote?.nsfwEnabled && Number(age) >= 18,
-		botLang: typeof remote?.botLang === 'string' ? remote.botLang.slice(0, 8) : 'en',
-		bio: typeof remote?.bio === 'string' ? remote.bio.slice(0, 300) : '',
-		country: typeof remote?.country === 'string' ? remote.country.slice(0, 40) : '',
-		verified: !!remote?.verified,
-		filters: remote?.filters && typeof remote.filters === 'object' ? remote.filters : null,
-	};
-}
-
 /** Creates or refreshes the stand-in for `remote` (on server `peer`), partnered with `localPartnerId`. */
-async function upsertStandIn(env, peer, remote, localPartnerId) {
+async function upsertStandIn(env, peer, remote, localPartnerId, chat) {
 	const r = remoteProfile(remote);
 	if (!r.id) throw { status: 400, error: 'missing_user_id' };
 	const row = await env.DB.prepare('SELECT user_id FROM fed_partners WHERE peer = ? AND remote_user_id = ?').bind(peer, r.id).first();
@@ -107,8 +92,8 @@ async function upsertStandIn(env, peer, remote, localPartnerId) {
 		user.id = id;
 	}
 	Object.assign(user.profile, {
-		nickname: `${r.nickname} 🌐${peer}`.slice(0, 48),
-		age: r.age,
+		nickname: `${r.nickname || 'Anon'} 🌐${peer}`.slice(0, 48),
+		age: r.age || '18',
 		gender: r.gender,
 		nsfwEnabled: r.nsfwEnabled,
 		ageMin: r.nsfwEnabled ? 18 : 13,
@@ -122,11 +107,13 @@ async function upsertStandIn(env, peer, remote, localPartnerId) {
 	const now = Date.now();
 	// The row first (active), so saving the stand-in in a chat isn't mistaken for it leaving one.
 	await env.DB.prepare(
-		`INSERT INTO fed_partners (user_id, peer, remote_user_id, local_partner_id, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)
-		 ON CONFLICT(user_id) DO UPDATE SET local_partner_id = excluded.local_partner_id, active = 1, updated_at = excluded.updated_at`,
+		`INSERT INTO fed_partners (user_id, peer, remote_user_id, local_partner_id, chat, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+		 ON CONFLICT(user_id) DO UPDATE SET local_partner_id = excluded.local_partner_id, chat = excluded.chat, active = 1, updated_at = excluded.updated_at`,
 	)
-		.bind(id, peer, r.id, String(localPartnerId), now, now)
+		.bind(id, peer, r.id, String(localPartnerId), chat, now, now)
 		.run();
+	// Anything still waiting belongs to an earlier chat with them.
+	await env.DB.prepare('DELETE FROM fed_outbox WHERE stand_in = ? AND chat IS NOT ?').bind(id, chat).run();
 	forget(id);
 	user.state = 'in_1v1';
 	user.partnerId = String(localPartnerId);
@@ -141,21 +128,6 @@ async function upsertStandIn(env, peer, remote, localPartnerId) {
 async function peerUrl(env, name) {
 	const row = await env.DB.prepare("SELECT url FROM fed_peers WHERE name = ? AND status = 'approved'").bind(name).first();
 	return row?.url || null;
-}
-
-async function signedPost(env, url, payload) {
-	const body = JSON.stringify(payload);
-	try {
-		const res = await fetch(url, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json', ...(await signRequest(env, 'POST', url, body)) },
-			body,
-			signal: AbortSignal.timeout(TIMEOUT_MS),
-		});
-		return { status: res.status, data: await json(res) };
-	} catch (e) {
-		return { status: 0, data: { error: e?.name || 'network_error' } };
-	}
 }
 
 async function claim(env, userId, from, to) {
@@ -174,8 +146,24 @@ async function showMatch(env, localId, standInId) {
 
 const lastOffer = new Map(); // userId -> time
 
-/** Tries to match a searching user here with someone waiting on a peer. True when matched. */
-export async function offerToPeers(env, userId) {
+/** Who to ask first: servers that just had someone waiting, then ones we heard from lately. */
+export function rankPeers(peers, now = Date.now()) {
+	const rank = (p) => (p.last_offer_at > now - HINT_MS ? 0 : p.last_seen > now - 2 * 60 * 60 * 1000 ? 1 : 2);
+	return peers
+		.filter((p) => !(p.down_until > now))
+		.map((p) => ({ p, rank: rank(p), dice: Math.random() }))
+		.sort((a, b) => a.rank - b.rank || a.dice - b.dice)
+		.map((x) => x.p);
+}
+
+/** What travels before a match is confirmed: nothing that says who someone is. */
+const lean = ({ nickname, bio, country, ...rest }) => rest;
+
+/**
+ * Tries to match a searching user here with someone waiting on a peer. Resolves to true
+ * as soon as one fits: a slow server doesn't hold up the others.
+ */
+export async function offerToPeers(env, userId, { servers = OFFER_SERVERS, attempt = 0 } = {}) {
 	userId = String(userId);
 	const user = await getUser(env, userId);
 	if (!user || user.state !== 'searching' || maybeStandIn(userId)) return false;
@@ -183,65 +171,104 @@ export async function offerToPeers(env, userId) {
 	lastOffer.set(userId, Date.now());
 
 	const { activePeers } = await import('./peers.js');
-	// A few random peers at a time, in parallel: the network can be large.
-	const peers = (await activePeers(env)).sort(() => Math.random() - 0.5).slice(0, OFFER_FANOUT);
-	const answers = await Promise.all(
-		peers.map(async (peer) => {
-			const ticket = crypto.randomUUID();
-			const offer = await signedPost(env, `${peer.url}/api/federation/v1/match/offer`, { ticket, user: publicProfile(user) });
-			return { peer, ticket, candidate: offer.status === 200 ? offer.data?.candidate : null };
-		}),
-	);
-	const reject = (a) => signedPost(env, `${a.peer.url}/api/federation/v1/match/confirm`, { ticket: a.ticket, accept: false });
-	const offers = answers.filter((a) => a.candidate?.id);
-	for (let i = 0; i < offers.length; i++) {
-		const { peer, ticket, candidate } = offers[i];
-		const rest = () => Promise.all(offers.slice(i + 1).map(reject));
-		const confirmUrl = `${peer.url}/api/federation/v1/match/confirm`;
+	const queue = rankPeers(await activePeers(env)).slice(0, servers);
+	let over = false; // matched, or no longer searching
+	let raced = false;
+	let accepting = Promise.resolve();
 
-		// Someone this user blocked, or skipped with "next", stays away (their stand-in id is stable).
-		const known = await env.DB.prepare('SELECT user_id FROM fed_partners WHERE peer = ? AND remote_user_id = ?').bind(peer.name, String(candidate.id)).first();
-		if (known) {
-			const skipped = await env.DB.prepare('SELECT 1 FROM match_skips WHERE (user_id = ? AND skipped_id = ?) OR (user_id = ? AND skipped_id = ?) LIMIT 1')
-				.bind(userId, known.user_id, known.user_id, userId)
-				.first();
-			if (skipped || (user.blocked || []).includes(known.user_id)) {
-				await reject(offers[i]);
-				continue;
+	const reject = (peer, ticket) => signedPost(env, `${peer.url}/api/federation/v1/match/confirm`, { ticket, accept: false }, { timeout: OFFER_TIMEOUT_MS });
+	const match = new Promise((resolve) => {
+		const ask = async () => {
+			while (!over && queue.length) {
+				const peer = queue.shift();
+				const ticket = crypto.randomUUID();
+				const isLean = await supports(env, peer.url, 'lean-offer');
+				const profile = publicProfile(user);
+				const { status, data } = await signedPost(env, `${peer.url}/api/federation/v1/match/offer`, { ticket, user: isLean ? lean(profile) : profile }, { timeout: OFFER_TIMEOUT_MS });
+				if (status === 0) await env.DB.prepare('UPDATE fed_peers SET down_until = ? WHERE name = ?').bind(Date.now() + DOWN_MS, peer.name).run();
+				const candidate = status === 200 ? data.candidate : null;
+				if (!candidate) continue;
+				// One at a time: the first that fits wins, the others are let go.
+				const turn = accepting.then(() => (over ? 'late' : accept(env, user, peer, ticket, candidate, profile)));
+				accepting = turn.catch(() => {});
+				const outcome = await turn;
+				if (outcome === 'late' || outcome === 'unwanted' || outcome === 'taken') await reject(peer, ticket);
+				if (outcome === 'taken') over = raced = true;
+				if (outcome === 'matched') {
+					over = true;
+					resolve(true);
+				}
 			}
-		}
-		// Still ours to match? (Someone here may have taken them meanwhile.)
-		if (!(await claim(env, userId, 'searching', 'fed_pending'))) {
-			await Promise.all(offers.slice(i).map(reject));
-			return false;
-		}
-		const standIn = await upsertStandIn(env, peer.name, candidate, userId);
-		const confirmed = await signedPost(env, confirmUrl, { ticket, accept: true });
-		if (confirmed.status !== 200 || !confirmed.data?.ok) {
-			await env.DB.prepare('UPDATE fed_partners SET active = 0 WHERE user_id = ?').bind(standIn).run();
-			forget(standIn);
-			const s = await getUser(env, standIn);
-			if (s) {
-				s.state = 'idle';
-				s.partnerId = null;
-				await saveUser(env, standIn, s);
-			}
-			await claim(env, userId, 'fed_pending', 'searching');
-			continue;
-		}
-		await rest();
-		const offer = { data: { candidate } };
-		const me = await getUser(env, userId);
-		me.state = 'in_1v1';
-		me.partnerId = standIn;
-		me.lastMatchTs = Date.now();
-		if (me.wallet) me.wallet.oneShotFilter = false;
-		await saveUser(env, userId, me);
-		await showMatch(env, userId, standIn);
-		console.log(`[FED-MATCH] ${userId} matched with ${offer.data.candidate.id}@${peer.name}`);
-		return true;
+		};
+		const all = Promise.all(Array.from({ length: OFFER_FANOUT }, ask)).then(
+			() => resolve(false),
+			(e) => {
+				console.error('[FED-MATCH] offer:', e?.message || e);
+				resolve(false);
+			},
+		);
+		ctxWait(all);
+	});
+	if (await match) return true;
+
+	// Two servers offering each other the same two people reserve both, and neither gets
+	// them: try again shortly, not at the same moment.
+	if (raced && attempt < 3) {
+		await new Promise((r) => setTimeout(r, 500 + Math.random() * 2500));
+		return offerToPeers(env, userId, { servers, attempt: attempt + 1 });
 	}
 	return false;
+}
+
+/** @returns {'matched' | 'unwanted' | 'taken' | 'lapsed'} */
+async function accept(env, user, peer, ticket, candidate, profile) {
+	const userId = String(user.id);
+	const them = remoteProfile(candidate);
+	if (!them.id || !them.age) return 'unwanted';
+	// Our own rule, whatever the other server decided: never a minor with anyone who has 18+ on.
+	const minor = Number(them.age) < 18 || Number(user.profile?.age) < 18;
+	if (minor && (them.nsfwEnabled || user.profile?.nsfwEnabled)) return 'unwanted';
+
+	// Someone this user blocked, or skipped with "next", stays away (their stand-in id is stable).
+	const known = await env.DB.prepare('SELECT user_id FROM fed_partners WHERE peer = ? AND remote_user_id = ?').bind(peer.name, them.id).first();
+	if (known) {
+		const skipped = await env.DB.prepare('SELECT 1 FROM match_skips WHERE (user_id = ? AND skipped_id = ?) OR (user_id = ? AND skipped_id = ?) LIMIT 1')
+			.bind(userId, known.user_id, known.user_id, userId)
+			.first();
+		if (skipped || (user.blocked || []).includes(known.user_id)) return 'unwanted';
+	}
+	// Still ours to match? (Someone here may have taken them meanwhile.)
+	if (!(await claim(env, userId, 'searching', 'fed_pending'))) return 'taken';
+
+	const standIn = await upsertStandIn(env, peer.name, candidate, userId, ticket);
+	const confirmed = await signedPost(env, `${peer.url}/api/federation/v1/match/confirm`, { ticket, accept: true, user: profile }, { timeout: OFFER_TIMEOUT_MS });
+	if (confirmed.status !== 200 || !confirmed.data.ok) {
+		await env.DB.prepare('UPDATE fed_partners SET active = 0 WHERE user_id = ?').bind(standIn).run();
+		forget(standIn);
+		const s = await getUser(env, standIn);
+		if (s) {
+			s.state = 'idle';
+			s.partnerId = null;
+			await saveUser(env, standIn, s);
+		}
+		await claim(env, userId, 'fed_pending', 'searching');
+		// No answer: they may have put their user in a chat with nobody. Tell them it's off.
+		if (confirmed.status === 0 && (await supports(env, peer.url, 'chat-id'))) {
+			ctxWait(deliver(env, { peer: peer.name, stand_in: standIn, chat: ticket, path: '/api/federation/v1/chat/end', payload: { from: userId, to: them.id, chat: ticket } }));
+		}
+		return 'lapsed';
+	}
+	// Names only came with the confirmation.
+	if (confirmed.data.user) await upsertStandIn(env, peer.name, { ...confirmed.data.user, id: them.id, age: them.age, nsfwEnabled: them.nsfwEnabled }, userId, ticket);
+	const me = await getUser(env, userId);
+	me.state = 'in_1v1';
+	me.partnerId = standIn;
+	me.lastMatchTs = Date.now();
+	if (me.wallet) me.wallet.oneShotFilter = false;
+	await saveUser(env, userId, me);
+	await showMatch(env, userId, standIn);
+	console.log(`[FED-MATCH] matched with someone on ${peer.name}`);
+	return 'matched';
 }
 
 // --- answering offers (host side) ---------------------------------------------------
@@ -249,7 +276,15 @@ export async function offerToPeers(env, userId) {
 export async function handleOffer(env, peer, body) {
 	const remote = remoteProfile(body?.user);
 	const ticket = String(body?.ticket || '').slice(0, 64);
-	if (!remote.id || !ticket) return { status: 400, data: { error: 'bad_offer' } };
+	if (!remote.id || !remote.age || ticket.length < 16) return { status: 400, data: { error: 'bad_offer' } };
+	if (await limited(env, `fedoffer:${peer}`, OFFERS_PER_MINUTE)) return { status: 429, data: { error: 'slow_down' } };
+	const nobody = async () => {
+		// They have someone waiting: whoever searches here next asks them first.
+		await env.DB.prepare('UPDATE fed_peers SET last_offer_at = ? WHERE name = ?').bind(Date.now(), peer).run();
+		return { status: 200, data: { candidate: null } };
+	};
+	const held = await env.DB.prepare('SELECT COUNT(*) n FROM fed_tickets WHERE peer = ? AND created_at > ?').bind(peer, Date.now() - PENDING_MS).first();
+	if (held.n >= MAX_RESERVED) return nobody();
 	const { nsfwAllowed } = await import('../../config/instance.js');
 	const f = remote.filters || {};
 	// Someone we've seen before has a stand-in: their id makes blocks and "next" skips count.
@@ -260,23 +295,28 @@ export async function handleOffer(env, peer, body) {
 			age: remote.age,
 			gender: remote.gender,
 			nsfwEnabled: remote.nsfwEnabled && nsfwAllowed(),
-			genderPref: Array.isArray(f.genderPref) ? f.genderPref : [],
-			ageMin: Number(f.ageMin) || undefined,
-			ageMax: Number(f.ageMax) || undefined,
+			genderPref: f.genderPref || [],
+			ageMin: f.ageMin,
+			ageMax: f.ageMax,
 		},
 		wallet: { oneShotFilter: !!remote.filters },
 		blocked: [],
 	};
 	const { findMatch } = await import('../../core/matching.js');
-	const candId = await findMatch(env, pseudo.id, pseudo);
-	if (!candId || maybeStandIn(candId)) return { status: 200, data: { candidate: null } };
-	if (await env.DB.prepare('SELECT 1 FROM fed_accounts WHERE user_id = ?').bind(String(candId)).first()) return { status: 200, data: { candidate: null } };
-	if (!(await claim(env, candId, 'searching', 'fed_pending'))) return { status: 200, data: { candidate: null } };
-	await env.DB.prepare('INSERT OR REPLACE INTO fed_tickets (ticket, peer, local_user_id, remote, created_at) VALUES (?, ?, ?, ?, ?)')
+	const candId = await findMatch(env, pseudo.id, pseudo, { remote: true });
+	if (!candId || maybeStandIn(candId)) return nobody();
+	if (!(await claim(env, candId, 'searching', 'fed_pending'))) return nobody();
+	const saved = await env.DB.prepare('INSERT OR IGNORE INTO fed_tickets (ticket, peer, local_user_id, remote, created_at) VALUES (?, ?, ?, ?, ?)')
 		.bind(ticket, peer, String(candId), JSON.stringify(remote), Date.now())
 		.run();
+	if (!saved?.meta?.changes) {
+		await claim(env, candId, 'fed_pending', 'searching');
+		return { status: 400, data: { error: 'ticket_used' } };
+	}
 	const cand = await getUser(env, candId);
-	return { status: 200, data: { candidate: publicProfile({ ...cand, id: candId }) } };
+	const profile = publicProfile({ ...cand, id: candId });
+	// A server that offers without a name gets ours without one, until it confirms.
+	return { status: 200, data: { candidate: body.user.nickname === undefined ? lean(profile) : profile } };
 }
 
 export async function handleConfirm(env, peer, body) {
@@ -284,14 +324,17 @@ export async function handleConfirm(env, peer, body) {
 	const t = await env.DB.prepare('SELECT * FROM fed_tickets WHERE ticket = ? AND peer = ?').bind(ticket, peer).first();
 	if (!t) return { status: 404, data: { ok: false, error: 'unknown_ticket' } };
 	await env.DB.prepare('DELETE FROM fed_tickets WHERE ticket = ?').bind(ticket).run();
-	if (!body.accept) {
+	if (body.accept !== true) {
 		await claim(env, t.local_user_id, 'fed_pending', 'searching');
 		return { status: 200, data: { ok: true } };
 	}
 	if (Date.now() - t.created_at > PENDING_MS || !(await claim(env, t.local_user_id, 'fed_pending', 'in_1v1'))) {
 		return { status: 409, data: { ok: false, error: 'gone' } };
 	}
-	const standIn = await upsertStandIn(env, peer, JSON.parse(t.remote), t.local_user_id);
+	const offered = JSON.parse(t.remote);
+	// The name comes with the confirmation; what they were matched on stays as offered.
+	const named = body.user && typeof body.user === 'object' ? { ...offered, nickname: body.user.nickname, bio: body.user.bio, country: body.user.country } : offered;
+	const standIn = await upsertStandIn(env, peer, named, t.local_user_id, ticket);
 	const me = await getUser(env, t.local_user_id);
 	me.state = 'in_1v1';
 	me.partnerId = standIn;
@@ -299,7 +342,7 @@ export async function handleConfirm(env, peer, body) {
 	if (me.wallet) me.wallet.oneShotFilter = false;
 	await saveUser(env, t.local_user_id, me);
 	await showMatch(env, t.local_user_id, standIn);
-	return { status: 200, data: { ok: true } };
+	return { status: 200, data: { ok: true, user: publicProfile({ ...me, id: t.local_user_id }) } };
 }
 
 // --- the chat -----------------------------------------------------------------------
@@ -313,64 +356,37 @@ async function asText(msg) {
 	return htmlToPlain(describeUnsupported(msg).replace(/<a href="([^"]*)">([^<]*)<\/a>/g, '$2: $1'));
 }
 
-/** What to send for a message: text, or media handed over to the other server (media.js). */
-async function outgoing(env, msg, url) {
-	const media = mediaOf(msg);
-	if (!media) return { text: await asText(msg) };
-	const { kind, ref, emoji, name } = media;
-	const text = msg.caption || '';
-	const given = await handOver(env, url, media);
-	if (given.url) return { media: { kind, url: given.url, emoji, name }, text };
-	if (given.error === 'too_big' || given.error === 'gone') return { undeliverable: given.error, text };
-	// An older server, or the hand-over failed: a link it can fetch (Telegram files: our signed proxy).
-	const base = String(env.PUBLIC_BASE_URL || '').replace(/\/$/, '');
-	const { proxyUrlFor } = await import('../web/media.js');
-	const link = /^https?:\/\//.test(ref) ? ref : `${base}${ref.startsWith('/') ? ref : await proxyUrlFor(env, ref)}`;
-	return { media: { kind, url: link, emoji, name }, text };
-}
-
-/**
- * A local user wrote to a stand-in: send it to the stand-in's server.
- * Returns false when the other side no longer has that chat (it is ended here).
- */
+/** A local user wrote to a stand-in: send it to the stand-in's server (outbox.js). */
 export async function forwardToPeer(env, user, standIn, msg) {
-	const url = await peerUrl(env, standIn.peer);
-	const { undeliverable, ...content } = url ? await outgoing(env, msg, url) : { text: msg.text || '' };
-	if (undeliverable) {
-		const { sendMessageHTML } = await import('../../lib/telegram.js');
-		const { t } = await import('../../config/locales.js');
-		await sendMessageHTML(user.id, t(user.profile?.botLang || 'en', undeliverable === 'too_big' ? 'fed_media_too_big' : 'fed_media_failed'), env.BOT_TOKEN).catch(() => {});
-	}
-	const payload = { from: String(user.id), to: standIn.remote_user_id, ...content };
-	if (url && !payload.text && !payload.media) return true;
+	const file = mediaOf(msg);
+	const text = file ? msg.caption || '' : await asText(msg);
+	if (!text && !file) return true;
+	const payload = { from: String(user.id), to: standIn.remote_user_id, chat: standIn.chat || undefined, text, file: file || undefined };
 
 	// The same message id on both servers, so replies thread (the relay's msg_map/msg_link).
 	const { saveMsgMap, saveMsgLink } = await import('../../lib/db.js');
 	const rId = `1v1_${[String(user.id), standIn.user_id].sort().join('_')}`;
-	payload.ref = `gmsg_${Date.now()}_${String(user.id).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
+	payload.ref = `gmsg_${Date.now()}_${crypto.randomUUID().slice(0, 12)}`;
 	await saveMsgMap(env, rId, String(user.id), msg.message_id, payload.ref);
 	await saveMsgLink(env, rId, payload.ref, String(user.id), msg.message_id);
 	if (msg.reply_to_message?.message_id) {
 		const { mapReply } = await import('../../handlers/relay/transport.js');
 		payload.reply_ref = (await mapReply(env, rId, String(user.id), msg.reply_to_message.message_id)) || undefined;
 	}
-	const { status, data } = url ? await signedPost(env, `${url}/api/federation/v1/chat/send`, payload) : { status: 0, data: {} };
-	if (status === 200) return true;
-	if (status === 409 || status === 404 || !url) {
-		await endedByRemote(env, standIn.user_id); // they're gone: close it here too
-		return false;
-	}
-	const { sendMessageHTML } = await import('../../lib/telegram.js');
-	await sendMessageHTML(user.id, `⚠️ Couldn't reach ${standIn.peer} (${data.error || `HTTP ${status}`}). Your message may not have arrived.`, env.BOT_TOKEN).catch(() => {});
-	return true;
+	const result = await deliver(env, { peer: standIn.peer, stand_in: standIn.user_id, chat: standIn.chat, path: '/api/federation/v1/chat/send', payload });
+	return result !== 'gone';
 }
+
+/** Did this belong to an earlier chat of the same two people? (Servers before protocol 2 don't say.) */
+const otherChat = (row, body) => !!body?.chat && !!row.chat && body.chat !== row.chat;
 
 async function activeStandIn(env, peer, remoteUserId, localUserId) {
 	const row = await env.DB.prepare('SELECT * FROM fed_partners WHERE peer = ? AND remote_user_id = ? AND active = 1')
 		.bind(peer, String(remoteUserId || ''))
 		.first();
-	if (!row || (localUserId && row.local_partner_id !== String(localUserId))) return null;
+	if (!row || row.local_partner_id !== String(localUserId || '')) return null;
 	const local = await getUser(env, row.local_partner_id);
+	if (local?.state === 'fed_pending') return 'not_ready'; // the match is being confirmed this moment
 	if (!local || local.state !== 'in_1v1' || local.partnerId !== row.user_id) return null;
 	return row;
 }
@@ -378,7 +394,8 @@ async function activeStandIn(env, peer, remoteUserId, localUserId) {
 let seq = 0;
 export async function handleChatSend(env, peer, body) {
 	const row = await activeStandIn(env, peer, body?.from, body?.to);
-	if (!row) return { status: 409, data: { error: 'no_chat' } };
+	if (row === 'not_ready') return { status: 503, data: { error: 'not_ready' } };
+	if (!row || otherChat(row, body)) return { status: 409, data: { error: 'no_chat' } };
 	const msg = {
 		message_id: Date.now() * 10 + (seq++ % 10),
 		date: Math.floor(Date.now() / 1000),
@@ -393,11 +410,15 @@ export async function handleChatSend(env, peer, body) {
 		msg.reply_to_message = { message_id: 0, text: '' };
 	}
 	// Never run commands for someone else's server.
-	const text = String(body.text || '')
+	let text = (typeof body.text === 'string' ? body.text : '')
 		.slice(0, 4096)
 		.replace(/^\//, '∕');
-	const media = body.media;
-	if (media && MEDIA_KINDS.includes(media.kind) && typeof media.url === 'string' && /^https?:\/\//.test(media.url) && media.url.length <= 2048) {
+	let media = body.media;
+	if (media && !(MEDIA_KINDS.includes(media.kind) && mediaUrlAllowed(env, peer, media.url))) {
+		media = null;
+		text ||= '📎';
+	}
+	if (media) {
 		putMedia(msg, media);
 		if (text) msg.caption = text;
 	} else if (text) {
@@ -406,12 +427,24 @@ export async function handleChatSend(env, peer, body) {
 		return { status: 400, data: { error: 'empty' } };
 	}
 	const { handleMessage } = await import('../../handlers/message.js');
-	await handleMessage(msg, env, globalThis.ctx || { waitUntil: (p) => p });
+	// Sent again because our answer got lost: it's here already.
+	const seen = ref(body.ref) && `msg:${peer}:${row.user_id}:${body.ref}`;
+	if (seen && !(await once(env, seen, 60 * 60 * 1000))) return { status: 200, data: { ok: true } };
+	try {
+		await handleMessage(msg, env, globalThis.ctx || { waitUntil: (p) => p });
+	} catch (e) {
+		if (seen) await undoOnce(env, seen);
+		throw e;
+	}
 	return { status: 200, data: { ok: true } };
 }
 
 /** The other server ended the chat (or no longer has it): end it here as that person leaving. */
-async function endedByRemote(env, standInId) {
+export async function endedByRemote(env, standInId, chat) {
+	if (chat) {
+		const row = await env.DB.prepare('SELECT chat FROM fed_partners WHERE user_id = ?').bind(standInId).first();
+		if (row?.chat && row.chat !== chat) return; // that was an earlier chat
+	}
 	await env.DB.prepare('UPDATE fed_partners SET active = 0, updated_at = ? WHERE user_id = ?').bind(Date.now(), standInId).run();
 	forget(standInId);
 	const s = await getUser(env, standInId);
@@ -421,10 +454,10 @@ async function endedByRemote(env, standInId) {
 }
 
 export async function handleChatEnd(env, peer, body) {
-	const row = await env.DB.prepare('SELECT user_id FROM fed_partners WHERE peer = ? AND remote_user_id = ? AND active = 1')
+	const row = await env.DB.prepare('SELECT user_id, chat FROM fed_partners WHERE peer = ? AND remote_user_id = ? AND active = 1')
 		.bind(peer, String(body?.from || ''))
 		.first();
-	if (row) await endedByRemote(env, row.user_id);
+	if (row && !otherChat(row, body)) await endedByRemote(env, row.user_id);
 	return { status: 200, data: { ok: true } };
 }
 
@@ -436,8 +469,13 @@ export function standInSaved(env, id, user) {
 		if (!row) return;
 		await env.DB.prepare('UPDATE fed_partners SET active = 0, updated_at = ? WHERE user_id = ?').bind(Date.now(), row.user_id).run();
 		forget(row.user_id);
-		const url = await peerUrl(env, row.peer);
-		if (url) await signedPost(env, `${url}/api/federation/v1/chat/end`, { from: row.local_partner_id, to: row.remote_user_id });
+		await deliver(env, {
+			peer: row.peer,
+			stand_in: row.user_id,
+			chat: row.chat,
+			path: '/api/federation/v1/chat/end',
+			payload: { from: row.local_partner_id, to: row.remote_user_id, chat: row.chat || undefined },
+		});
 	})().catch((e) => console.error('[FED-MATCH] stand-in left:', e?.message || e));
 	ctxWait(p);
 	return p;
@@ -447,6 +485,7 @@ export function standInSaved(env, id, user) {
 
 /** Lapsed reservations go back to the queue; people still waiting are offered to peers. */
 export async function federatedMatchTick(env) {
+	await outboxTick(env);
 	const now = Date.now();
 	const { results: stale } = await env.DB.prepare('SELECT ticket, local_user_id FROM fed_tickets WHERE created_at < ?').bind(now - PENDING_MS).all();
 	for (const t of stale || []) {
@@ -463,13 +502,9 @@ export async function federatedMatchTick(env) {
 	const { results } = await env.DB.prepare(
 		`SELECT id FROM users WHERE state = 'searching' AND id NOT LIKE '${STANDIN_PREFIX}%' AND id NOT IN (SELECT user_id FROM fed_accounts) LIMIT 50`,
 	).all();
-	let offered = 0;
-	for (const r of results || []) {
-		if (offered >= OFFERS_PER_TICK) break;
-		if (now - (lastOffer.get(r.id) || 0) < OFFER_EVERY_MS) continue;
-		offered++;
-		await offerToPeers(env, r.id).catch((e) => console.error('[FED-MATCH] offer:', e?.message || e));
-	}
+	for (const [id, at] of lastOffer) if (now - at > 10 * OFFER_EVERY_MS) lastOffer.delete(id);
+	const due = (results || []).filter((r) => now - (lastOffer.get(r.id) || 0) >= OFFER_EVERY_MS).slice(0, OFFERS_PER_TICK);
+	await Promise.all(due.map((r) => offerToPeers(env, r.id, { servers: OFFER_FANOUT }).catch((e) => console.error('[FED-MATCH] offer:', e?.message || e))));
 }
 
 // --- reports ----------------------------------------------------------------------

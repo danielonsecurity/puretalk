@@ -76,9 +76,9 @@ async function proxyForVisitor(request, env) {
 	const headers = { Authorization: `Bearer ${visit.token}` };
 	if (request.headers.get('Content-Type')) headers['Content-Type'] = request.headers.get('Content-Type');
 	const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.arrayBuffer();
-	const res = await fetch(`${visit.host_url}${url.pathname}${url.search}`, { method: request.method, headers, body }).catch(() => null);
-	if (!res) return Response.json({ error: 'host_unreachable' }, { status: 502 });
-	return new Response(res.body, { status: res.status, headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/json' } });
+	const res = await fetch(`${visit.host_url}${url.pathname}${url.search}`, { method: request.method, headers, body, redirect: 'manual' }).catch(() => null);
+	if (!res || (res.status >= 300 && res.status < 400)) return Response.json({ error: 'host_unreachable' }, { status: 502 });
+	return new Response(res.body, { status: res.status, headers: { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' } }); // never a page from another server on our address
 }
 
 /**
