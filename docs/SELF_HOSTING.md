@@ -49,7 +49,8 @@ Build `puretalk-webapp` with `VITE_API_URL` pointing at this server, then either
 host `dist/` anywhere (add its origin to `ALLOWED_ORIGINS`) or serve it from the
 same origin with `WEBAPP_DIR=/path/to/dist`.
 
-Behind nginx/Caddy, set `TRUST_PROXY=1` so rate limits see real client IPs, and
+Behind nginx/Caddy, set `TRUST_PROXY=1` (the number of proxies: 2 if Cloudflare's proxy
+is in front of it too) so rate limits see real client IPs, and
 proxy WebSockets on `/api/ws`:
 
 ```nginx

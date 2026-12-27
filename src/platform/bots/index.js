@@ -450,13 +450,15 @@ export async function sweepSilentBots(env, token = env.BOT_TOKEN, now = Date.now
 	return swept;
 }
 
+/** Is it connected? Written at most every BEAT_WRITE_MS while it is: within two of those it's running. */
+export const isBotRunning = (bot, now = Date.now()) => bot.kind !== 'external' || now - (Number(bot.last_seen) || 0) < 2 * BEAT_WRITE_MS + 60000;
+
 /** For /mybots: is the bot's program running, or when was it last connected? */
 export function botStatus(lang, bot, now = Date.now(), tr) {
 	if (bot.kind !== 'external') return '';
 	const seen = Number(bot.last_seen) || 0;
 	if (!seen) return tr(lang, 'bot_status_never');
-	// Written at most every BEAT_WRITE_MS while connected: within two of those it is running.
-	if (now - seen < 2 * BEAT_WRITE_MS + 60000) return tr(lang, 'bot_status_running');
+	if (isBotRunning(bot, now)) return tr(lang, 'bot_status_running');
 	const h = Math.floor((now - seen) / 3600000);
 	const ago = h < 1 ? `${Math.max(1, Math.floor((now - seen) / 60000))}m` : h < 48 ? `${h}h` : `${Math.floor(h / 24)}d`;
 	return tr(lang, 'bot_status_seen', { ago });

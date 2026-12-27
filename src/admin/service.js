@@ -456,11 +456,14 @@ export async function resetRoomGame(env, actor, roomId, kind) {
 export async function botList(env, actor) {
 	need(actor);
 	const { results } = await env.DB.prepare(
-		`SELECT b.user_id, b.kind, b.name, b.owner_id, b.created_at, u.state, u.group_id, o.nickname o_nick, o.temp_name o_temp
+		`SELECT b.user_id, b.kind, b.name, b.owner_id, b.created_at, b.last_seen, u.state, u.group_id, o.nickname o_nick, o.temp_name o_temp
 		 FROM bots b JOIN users u ON u.id = b.user_id LEFT JOIN users o ON o.id = b.owner_id ORDER BY b.created_at DESC`,
 	).all();
+	const { isBotRunning } = await import('../platform/bots/index.js');
 	return {
 		bots: (results || []).map((r) => ({
+			running: isBotRunning(r),
+			lastSeen: Number(r.last_seen) || null,
 			id: r.user_id,
 			name: r.name,
 			kind: r.kind,

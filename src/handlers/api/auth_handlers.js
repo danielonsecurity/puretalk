@@ -224,6 +224,18 @@ export async function handleLogin(request, env) {
 			});
 		}
 
+		if (typeof email !== 'string' || email.length > 254 || typeof password !== 'string' || password.length > 1000) {
+			return Response.json({ error: 'Unauthorized', message: 'Invalid email or password.' }, { status: 401, headers: getCorsHeaders(request) });
+		}
+		const { loginAttempt } = await import('../../lib/limits.js');
+		const attempt = await loginAttempt(env, email.toLowerCase(), request.headers.get('CF-Connecting-IP'));
+		if (!attempt.ok) {
+			return Response.json(
+				{ error: 'Too Many Requests', message: 'Too many attempts. Wait a while, or set a new password with "Forgot password?".' },
+				{ status: 429, headers: getCorsHeaders(request) },
+			);
+		}
+
 		const row = await env.DB.prepare('SELECT id, password_hash, nickname, account_status FROM users WHERE email = ?')
 			.bind(email.toLowerCase())
 			.first();
@@ -243,6 +255,7 @@ export async function handleLogin(request, env) {
 			});
 		}
 
+		await attempt.worked();
 		const sessionId = await createSession(env, row.id, request);
 
 		return new Response(

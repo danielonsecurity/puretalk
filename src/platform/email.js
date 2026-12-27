@@ -17,6 +17,7 @@
 // sender, EMAIL_DAILY_LIMIT caps the server's total, and they contain nothing a user wrote.
 
 import { hashCode } from '../config/signups.js';
+import { countUp, sender } from '../lib/limits.js';
 
 const DAY_MS = 86400_000;
 const PER_RECIPIENT = 5; // a day
@@ -56,22 +57,12 @@ export function instanceHost(env) {
 	}
 }
 
-/** Counts one more mail; false if that is too many. (withinLimits() clears the old counts.) */
-async function count(env, key, max, ms) {
-	const row = await env.DB.prepare(
-		'INSERT INTO mail_counts (key, n, expires_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET n = n + 1 RETURNING n',
-	)
-		.bind(key, Date.now() + ms)
-		.first();
-	return row.n <= max;
-}
-
 async function withinLimits(env, to, ip) {
-	await env.DB.prepare('DELETE FROM mail_counts WHERE expires_at <= ?').bind(Date.now()).run();
-	if (ip && ip !== '127.0.0.1' && !(await count(env, `ip:${await hashCode(ip)}`, PER_IP, DAY_MS / 24))) return false;
-	if (!(await count(env, `to:${await hashCode(to.toLowerCase())}`, PER_RECIPIENT, DAY_MS))) return false;
+	const who = sender(ip);
+	if (who && !(await countUp(env, `mail-ip:${await hashCode(who)}`, PER_IP, DAY_MS / 24))) return false;
+	if (!(await countUp(env, `mail-to:${await hashCode(to.toLowerCase())}`, PER_RECIPIENT, DAY_MS))) return false;
 	const total = Number(env.EMAIL_DAILY_LIMIT);
-	return !(total > 0) || (await count(env, 'all', total, DAY_MS));
+	return !(total > 0) || (await countUp(env, 'mail-all', total, DAY_MS));
 }
 
 /** ip: whose request this mail comes from. @returns {Promise<{ ok: boolean, error?: string }>} */

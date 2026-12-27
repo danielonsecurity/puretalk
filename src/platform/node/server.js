@@ -121,10 +121,14 @@ const ctx = { waitUntil: track, passThroughOnException() {} };
 // HTTP <-> Fetch API
 // ---------------------------------------------------------------------------
 
-function clientIp(req, env) {
+/**
+ * TRUST_PROXY: how many proxies of yours are in front. Each adds the address it was
+ * called from at the end of X-Forwarded-For; what comes before those, the visitor wrote.
+ */
+export function clientIp(req, env) {
 	if (env.TRUST_PROXY) {
-		const fwd = req.headers['x-forwarded-for'];
-		if (fwd) return String(fwd).split(',')[0].trim();
+		const fwd = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+		if (fwd.length) return fwd[Math.max(0, fwd.length - (Number(env.TRUST_PROXY) || 1))];
 		if (req.headers['x-real-ip']) return String(req.headers['x-real-ip']);
 	}
 	return req.socket.remoteAddress || '127.0.0.1';

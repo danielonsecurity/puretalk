@@ -141,6 +141,54 @@ describe('a link from the admin', () => {
 	});
 });
 
+describe('guessing passwords', () => {
+	const guess = (name, password, ip) => call('/api/auth/login', { email: `${name}@example.test`, password }, { ip });
+
+	it('stops after 10 tries, also many at once, but not for others; a reset still works', async () => {
+		await server();
+		await register('ana');
+		const burst = await Promise.all(Array.from({ length: 30 }, (_, i) => guess('ana', `wrong-${i}`, '10.66.0.1')));
+		expect(burst.filter((r) => r.status === 401)).toHaveLength(10);
+		expect((await guess('ana', 'old-password', '10.66.0.1')).status).toBe(429);
+		expect((await guess('nobody', 'x', '10.66.0.1')).status).toBe(401);
+		expect((await guess('ana', 'old-password', '10.66.0.2')).status).toBe(200);
+		await forgot('ana');
+		expect((await reset(codeIn(mails.at(-1).text))).status).toBe(200);
+		await h.db.prepare('UPDATE rate_counts SET expires_at = 1').run(); // later
+		expect((await guess('ana', 'new-password', '10.66.0.1')).status).toBe(200);
+	});
+
+	it('limits one sender over many accounts and many senders on one account; right passwords are free', async () => {
+		await server();
+		await register('ana');
+		for (let i = 0; i < 12; i++) expect((await guess('ana', 'old-password', '10.67.0.1')).status).toBe(200);
+		expect((await h.db.prepare("SELECT SUM(n) n FROM rate_counts WHERE key LIKE 'login%'").first()).n || 0).toBe(0);
+		const many = [];
+		for (let i = 0; i < 55; i++) many.push((await guess(`n${i}`, 'x', '10.67.0.1')).status);
+		expect(many.filter((s) => s === 401)).toHaveLength(50);
+		let last;
+		for (let i = 0; i < 101; i++) last = await guess('nobody', 'x', `10.68.0.${i}`);
+		expect(last.status).toBe(429);
+		for (const [email, password] of [[{ a: 1 }, 'x'], ['a@b.test', { a: 1 }], ['x'.repeat(999), 'x'], ['a@b.test', 'x'.repeat(9999)]]) expect((await call('/api/auth/login', { email, password })).status).toBe(401);
+	});
+
+	it('knows who is asking: not what a visitor writes in X-Forwarded-For, and a whole IPv6 /64 as one', async () => {
+		const src = (await import('node:fs')).readFileSync('src/platform/node/server.js', 'utf8');
+		const clientIp = new Function(`${/function clientIp[\s\S]*?\n}/.exec(src)[0]}; return clientIp`)(); // importing it would start a server
+		const from = (fwd, TRUST_PROXY) => clientIp({ headers: { 'x-forwarded-for': fwd }, socket: { remoteAddress: '172.18.0.2' } }, { TRUST_PROXY });
+		expect(from('6.6.6.6, 203.0.113.9', '1')).toBe('203.0.113.9');
+		expect(from('6.6.6.6, 203.0.113.9', 'true')).toBe('203.0.113.9');
+		expect(from('6.6.6.6, 203.0.113.9, 104.16.0.1', '2')).toBe('203.0.113.9');
+		expect(from('203.0.113.9', '2')).toBe('203.0.113.9');
+		expect(from('6.6.6.6', '')).toBe('172.18.0.2');
+		const { sender } = await import('../src/lib/limits.js');
+		expect(sender('2001:db8:0:1::5')).toBe(sender('2001:0db8:0000:0001:ffff:1:2:3'));
+		expect(sender('2001:db8::1')).toBe('2001:db8:0:0::/64');
+		expect(sender('::ffff:203.0.113.9')).toBe('203.0.113.9');
+		expect(sender('127.0.0.1')).toBe(null);
+	});
+});
+
 describe('outgoing mail', () => {
 	it('refuses addresses that would add recipients or commands', async () => {
 		await server();
@@ -169,9 +217,9 @@ describe('outgoing mail', () => {
 		expect(mails).toHaveLength(10);
 		for (let i = 0; i < 5; i++) await register(`more${i}`);
 		expect(mails).toHaveLength(12);
-		await h.db.prepare('UPDATE mail_counts SET expires_at = 1').run(); // a day later
+		await h.db.prepare('UPDATE rate_counts SET expires_at = 1').run(); // a day later
 		for (let i = 0; i < 12; i++) await register(`one${i}`, { ip: '10.77.0.2' });
 		expect(mails).toHaveLength(22);
-		expect(JSON.stringify((await h.db.prepare('SELECT key FROM mail_counts').all()).results)).not.toMatch(/example|10\.77/);
+		expect(JSON.stringify((await h.db.prepare('SELECT key FROM rate_counts').all()).results)).not.toMatch(/example|10\.77/);
 	});
 });

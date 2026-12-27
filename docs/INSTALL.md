@@ -256,4 +256,4 @@ links stop working.
 | Someone else became admin | They signed up first. Fix it from the command line: `puretalk-admin admin you@…` and `puretalk-admin remove them@…` |
 | Verification emails don't arrive | Check `docker compose logs` for the provider's answer; with Resend, `EMAIL_FROM` must be on a verified domain |
 | Federation tab shows an error for a server | It's unreachable, not a PureTalk server, or its `FEDERATION_NAME` doesn't match its address |
-| Rate limits hit everyone at once | `TRUST_PROXY=1` is missing, so every request seems to come from the proxy |
+| Rate limits hit everyone at once | `TRUST_PROXY` is missing or too low, so every request seems to come from the proxy: 1 behind nginx/Caddy, 2 if Cloudflare's proxy is in front of that |
