@@ -1,5 +1,6 @@
 // 1-on-1 across servers: two real server processes, each with its own users on
 // the web app. They stay on their home server; the servers match them and relay.
+import { freePort } from './free-port.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -23,7 +24,7 @@ async function waitFor(fn, ms = 15000, describe = () => '') {
 
 async function startServer(extra = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'pt-fm-'));
-	const port = 25000 + Math.floor(Math.random() * 5000);
+	const port = await freePort();
 	const url = `http://127.0.0.1:${port}`;
 	const proc = spawn(process.execPath, ['--experimental-sqlite', '--no-warnings', 'src/platform/node/server.js'], {
 		cwd: root,

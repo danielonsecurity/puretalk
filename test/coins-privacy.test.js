@@ -101,6 +101,18 @@ describe('coins', () => {
 		expect(coinRule('flair')).toBe(300);
 	});
 
+	it('a price of 0 is free, and a negative amount is still refused', async () => {
+		await set(ana, 0);
+		const { buy } = await import('../src/core/shop.js');
+		const flair = async () => buy(h.env, await getUser(h.env, ana.id), 'flair', { option: '🔥' });
+		expect((await flair()).ok).toBe(false);
+		await saveCoinRules(h.env, { flair: 0 });
+		expect((await flair()).ok).toBe(true);
+		await saveCoinRules(h.env, { flair: 300 });
+		expect(await wallet.debit(h.env, ana.id, -5, 'x')).toBe(null);
+		expect((await wallet.transfer(h.env, ana.id, boss.id, 0)).ok).toBe(false);
+	});
+
 	it('taking more than someone has takes what they have, and says so in the ledger', async () => {
 		await set(ana, 30);
 		const r = await api(`/api/admin/users/${ana.id}/coins`, { method: 'POST', user: boss, body: { amount: -100 } });

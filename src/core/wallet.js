@@ -32,6 +32,7 @@ export async function balanceOf(env, userId) {
 /** Takes `amount` from an account if it has it. Returns the new balance, or null. */
 export async function debit(env, userId, amount, type, targetId = null) {
 	amount = Math.floor(Number(amount));
+	if (amount === 0) return balanceOf(env, userId); // the admin made it free
 	if (!(amount > 0)) return null;
 	const res = await env.DB.prepare('UPDATE users SET coins = coins - ? WHERE id = ? AND coins >= ?').bind(amount, String(userId), amount).run();
 	if (!res.meta?.changes) return null;

@@ -2,6 +2,7 @@
 // users, like the Docker container); a separate Node server process is the
 // "host" (like the Cloudflare deployment). Home users visit the host, join its
 // lounge, talk to its people and get matched with them.
+import { freePort } from './free-port.js';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -16,7 +17,7 @@ let host; // { url, proc, dir, log }
 
 async function startHost(extra = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'pt-host-'));
-	const port = 18000 + Math.floor(Math.random() * 2000);
+	const port = await freePort();
 	const url = `http://127.0.0.1:${port}`;
 	const proc = spawn(process.execPath, ['--experimental-sqlite', '--no-warnings', 'src/platform/node/server.js'], {
 		cwd: root,

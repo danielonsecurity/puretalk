@@ -2,6 +2,7 @@
 // servers only talk to servers their admin chose, and nobody can speak for
 // another server's name. Real server processes on 127.0.0.1 ports, so every
 // server here is an "IP address without a domain".
+import { freePort } from './free-port.js';
 import { describe, it, expect, afterAll } from 'vitest';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -25,7 +26,7 @@ async function waitFor(fn, ms = 15000, describe = () => '') {
 
 async function startServer(extra = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'pt-net-'));
-	const port = 20000 + Math.floor(Math.random() * 5000);
+	const port = await freePort();
 	const url = `http://127.0.0.1:${port}`;
 	const proc = spawn(process.execPath, ['--experimental-sqlite', '--no-warnings', 'src/platform/node/server.js'], {
 		cwd: root,
