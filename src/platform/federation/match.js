@@ -124,6 +124,13 @@ async function upsertStandIn(env, peer, remote, localPartnerId, chat) {
 	return id;
 }
 
+/** Puts `user` in a 1-on-1 with someone from another server, outside matching (friends.js). */
+export async function startWithStandIn(env, user, peer, remote, chat) {
+	const standIn = await upsertStandIn(env, peer, remote, user.id, chat);
+	const { performConnection } = await import('../../handlers/callbacks/chat/join.js');
+	await performConnection(user.id, await getUser(env, user.id), standIn, await getUser(env, standIn), env, env.BOT_TOKEN, { id: '0' }, { via: 'remote' });
+}
+
 // --- talking to peers ---------------------------------------------------------------
 
 async function peerUrl(env, name) {
@@ -405,7 +412,7 @@ async function activeStandIn(env, peer, remoteUserId, localUserId) {
 let seq = 0;
 export async function handleChatSend(env, peer, body) {
 	const row = await activeStandIn(env, peer, body?.from, body?.to);
-	if (row === 'not_ready') return { status: 503, data: { error: 'not_ready' } };
+	if (row === 'not_ready' || (!row && (await (await import('./friends.js')).chatStarting(env, peer, body?.from, body?.chat)))) return { status: 503, data: { error: 'not_ready' } };
 	if (!row || otherChat(row, body)) return { status: 409, data: { error: 'no_chat' } };
 	const msg = {
 		message_id: Date.now() * 10 + (seq++ % 10),

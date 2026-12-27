@@ -71,6 +71,14 @@ export async function handleSendInboxInvitation(request, env) {
 		return new Response(JSON.stringify({ error: 'You cannot invite yourself' }), { status: 400, headers: getCorsHeaders(request) });
 	}
 
+	if (String(targetUuid).startsWith('fedfed')) {
+		// A friend on another server: their server asks them.
+		const { requestChat } = await import('../../core/friends.js');
+		const res = await requestChat(env, user, targetUuid);
+		const message = (res.message || 'Invitation delivered successfully').replace(/<[^>]+>/g, '');
+		return new Response(JSON.stringify(res.ok ? { success: true, message } : { error: message }), { status: res.ok ? 200 : 400, headers: { 'Content-Type': 'application/json', ...getCorsHeaders(request) } });
+	}
+
 	const { deleteInboxMessage, addInboxMessage } = await import('../../lib/db.js');
 	await deleteInboxMessage(env, targetUuid, user.id, 'chat_invite', null);
 

@@ -6,7 +6,7 @@
 // And the two friend settings in the profile:
 //   toggle_friend_alerts, toggle_hide_presence
 
-import { answerCallback } from '../../lib/telegram.js';
+import { answerCallback, sendMessageHTML } from '../../lib/telegram.js';
 import { saveUser } from '../../lib/db.js';
 import { t } from '../../config/locales.js';
 
@@ -28,6 +28,13 @@ async function route(context) {
 		const res = await friends.takeChatRequest(env, user, data.slice('fchat_ok_'.length));
 		if (!res.ok) return toast(res.message);
 		await toast(t(lang, 'msg_greet_connecting'), false);
+		const { maybeStandIn } = await import('../../platform/federation/match.js');
+		if (maybeStandIn(res.from.id)) {
+			const { acceptChat } = await import('../../platform/federation/friends.js');
+			const started = await acceptChat(env, user, res.from.id, res.request.id);
+			if (!started.ok) return sendMessageHTML(chatId, started.message, token);
+			return friends.afterChatAccepted(env, user, res.request, token);
+		}
 		await friends.afterChatAccepted(env, user, res.request, token);
 		const { performConnection } = await import('./chat/join.js');
 		return performConnection(chatId, user, res.from.id, res.from, env, token, cb, { via: 'friend' });

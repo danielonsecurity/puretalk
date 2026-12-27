@@ -12,6 +12,8 @@
 //   POST /api/federation/v1/leave    signed: { remote_user_id }
 //   POST /api/federation/v1/media/<ext>   signed: a file one of its users sends here (media.js)
 //   POST /api/federation/v1/match/offer|confirm, /chat/send|end   1-on-1 across servers (match.js)
+//   POST /api/federation/v1/friend, /friends/status   friends across servers (friends.js)
+//   GET  /api/federation/v1/blocklist   signed: servers blocked here, if shared (network.js)
 
 import { MAX_SKEW_MS, serverKey, verifyRequest } from './keys.js';
 import { CAPABILITIES, MIN_PROTOCOL, NETWORK, PROTOCOL, once } from './protocol.js';
@@ -194,6 +196,12 @@ export async function handleFederationRequest(request, env) {
 		if (MATCH[url.pathname]) {
 			const m = await import('./match.js');
 			const { status, data: out } = await m[MATCH[url.pathname]](env, peer, data);
+			return json(out, status);
+		}
+
+		if (url.pathname === '/api/federation/v1/friend' || url.pathname === '/api/federation/v1/friends/status') {
+			const f = await import('./friends.js');
+			const { status, data: out } = await (url.pathname.endsWith('/status') ? f.handleFriendStatus : f.handleFriend)(env, peer, data);
 			return json(out, status);
 		}
 

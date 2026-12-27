@@ -57,6 +57,7 @@ export async function purgeEphemeral(env, now = Date.now()) {
 	const out = {};
 	const cut = now - MAP_RETENTION_MS;
 	await run(env, 'DELETE FROM fed_seen WHERE expires_at < ?', now);
+	await run(env, 'DELETE FROM fed_friend_requests WHERE created_at < ?', now - 14 * 24 * 3600 * 1000);
 	await run(env, 'DELETE FROM fed_outbox WHERE created_at < ?', now - 20 * 60 * 1000);
 	for (const table of ['message_maps', 'message_links']) {
 		let n = 0;

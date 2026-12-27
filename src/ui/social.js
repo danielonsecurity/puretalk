@@ -52,6 +52,7 @@ export async function getFriendCardData(env, me, targetId, lang) {
 	const blockedConflict = await hasBlockConflict(env, me.id, targetUuid);
 
 	const { presenceOf } = await import('../core/friends.js');
+	if (String(f.id).startsWith('fedfed')) await (await import('../platform/federation/friends.js')).refreshStatuses(env, me).catch(() => {});
 	const presence = await presenceOf(env, me, f, lang);
 	return {
 		presence,
@@ -131,7 +132,7 @@ export async function getAchievementsData(user, lang) {
 }
 
 export async function getPartyInviteMenuData(env, user, lang) {
-	const friends = user.friends || [];
+	const friends = (user.friends || []).filter((id) => !String(id).startsWith('fedfed')); // rooms aren't shared between servers
 	const meta = (await getRoom(env, user.groupId)) || {};
 	const isNsfwParty = meta.type === 'nsfw';
 
@@ -166,7 +167,7 @@ export async function getGroupInviteMenuData(env, user, lang, page = 1) {
 		return { error: 'room_full', limit };
 	}
 
-	const friends = user.friends || [];
+	const friends = (user.friends || []).filter((id) => !String(id).startsWith('fedfed')); // rooms aren't shared between servers
 	if (friends.length === 0) {
 		return { error: 'no_friends' };
 	}

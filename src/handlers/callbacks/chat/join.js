@@ -9,9 +9,16 @@ import { dequeue } from '../../../core/matching.js';
 import { leaveGroup } from '../../../core/groups.js';
 import { checkAchievements } from '../../../core/user.js';
 import { pickIcebreaker, sendMatchedCard } from '../../../ui/chat.js';
+import { maybeStandIn } from '../../../platform/federation/match.js';
 import { startLink } from '../../../lib/links.js';
 
 export async function performConnection(chatId, user, targetId, pData, env, token, cb, { via = 'alert' } = {}) {
+	// A friend on another server: their server has to agree first (platform/federation/friends.js).
+	if (maybeStandIn(targetId) && via !== 'remote') {
+		const { requestChat } = await import('../../../core/friends.js');
+		const res = await requestChat(env, user, targetId, token);
+		return res.message ? sendMessageHTML(chatId, res.message, token) : undefined;
+	}
 	// Both step out of their rooms for this chat and go back when it ends; neither is looking any more.
 	const greeters = await import('../../../core/greeters.js');
 	greeters.rememberRoom(user);

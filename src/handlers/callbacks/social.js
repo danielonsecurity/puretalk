@@ -92,6 +92,13 @@ export async function handleSocialCallbacks({ env, user, data, chatId, token, ms
 		if (user.id === targetUuid) {
 			return answerCallback(cb.id, token, '❌ You cannot invite yourself!', true);
 		}
+		if (String(targetUuid).startsWith('fedfed')) {
+			// A friend on another server: their server asks them.
+			const { requestChat } = await import('../../core/friends.js');
+			const res = await requestChat(env, user, targetUuid, token);
+			await answerCallback(cb.id, token);
+			return res.message ? sendMessageHTML(chatId, res.message, token) : undefined;
+		}
 		// 🎯 BLOCK GATE
 		const { hasBlockConflict } = await import('../../lib/db.js');
 		if (await hasBlockConflict(env, chatId, tid)) {
@@ -247,6 +254,16 @@ export async function handleSocialCallbacks({ env, user, data, chatId, token, ms
 			);
 		}
 
+		// Someone on another server: that server asks them.
+		const { maybeStandIn } = await import('../../platform/federation/match.js');
+		if (maybeStandIn(target.id)) {
+			const { requestFriend } = await import('../../platform/federation/friends.js');
+			const res = await requestFriend(env, user, target.id);
+			await answerCallback(cb.id, token);
+			if (res.friends) return sendMessageHTML(chatId, `🎉 You are now friends with <b>${esc(res.name)}</b>!`, token);
+			return sendMessageHTML(chatId, res.ok ? t(lang, 'msg_friend_req_sent') : res.message, token);
+		}
+
 		const targetLang = target.profile?.botLang || 'en';
 		const myName = displayName(user, targetLang).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -276,6 +293,13 @@ export async function handleSocialCallbacks({ env, user, data, chatId, token, ms
 		// 🎯 GUEST COOLDOWN LOCK: Prevent guest accounts from accepting friendships [3]
 		if (user.account_status === 'guest' || requester.account_status === 'guest') {
 			return sendMessageHTML(chatId, '❌ Guest accounts cannot accept friendship requests.', token);
+		}
+
+		const { maybeStandIn } = await import('../../platform/federation/match.js');
+		if (maybeStandIn(requester.id)) {
+			const { acceptFriend } = await import('../../platform/federation/friends.js');
+			const res = await acceptFriend(env, user, requester.id);
+			return sendMessageHTML(chatId, res.ok ? `🎉 You are now friends with <b>${esc(res.name)}</b>!` : res.message, token);
 		}
 
 		// Account ids on both sides (Telegram ids here used to end up in friend lists).
@@ -471,7 +495,7 @@ export async function handleSocialCallbacks({ env, user, data, chatId, token, ms
 
 		let targets = [];
 		if (data === 'party_invite_all') {
-			targets = user.friends || [];
+			targets = (user.friends || []).filter((id) => !String(id).startsWith('fedfed')); // not people on other servers
 		} else {
 			targets = [data.split('_')[3]];
 		}

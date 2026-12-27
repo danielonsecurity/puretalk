@@ -21,6 +21,10 @@ import { t } from '../config/locales.js';
 import { esc } from '../lib/utils.js';
 import { getUser, saveUser, resolveIdentity } from '../lib/db.js';
 import { sendMessageHTML, tg } from '../lib/telegram.js';
+import { maybeStandIn } from '../platform/federation/match.js';
+
+// Friends on other servers (their stand-ins) are asked about there.
+const remote = () => import('../platform/federation/friends.js');
 
 export const ONLINE_MS = 10 * 60 * 1000;
 export const CHAT_REQUEST_TTL_MS = 2 * 60 * 1000;
@@ -89,6 +93,13 @@ async function canJoin(env, viewer, roomId) {
 export async function presenceOf(env, viewer, friend, lang = langOf(viewer), now = Date.now()) {
 	const name = nameOf(friend, lang);
 	const base = { id: friend.id, botId: friend.botId, name, isBot: false };
+	if (maybeStandIn(friend.id)) {
+		const known = (await remote()).knownStatus(viewer.id, friend.id);
+		if (known?.status === 'hidden') return { ...base, status: 'hidden', online: false };
+		if (known?.status === 'online') return { ...base, status: 'around', online: true };
+		if (known?.status === 'busy') return { ...base, status: 'chat', online: true };
+		return { ...base, status: 'offline', online: false, lastSeen: known?.lastSeen || null };
+	}
 	if (friend.hidePresence || isGhost(friend) || friend.state === 'deactivated') return { ...base, status: 'hidden', online: false };
 	const last = friend.lastActionTs || 0;
 	const online = now - last < ONLINE_MS;
@@ -107,6 +118,7 @@ const ORDER = { room: 0, around: 1, searching: 2, chat: 3, offline: 4, hidden: 5
 
 /** The friends list: online first (rooms, then around, then busy), then by last seen. */
 export async function listFriends(env, viewer, lang = langOf(viewer), now = Date.now()) {
+	await (await remote()).refreshStatuses(env, viewer).catch((e) => console.error('[FED-FRIENDS]', e?.message || e));
 	const out = [];
 	const close = new Set(await closeFriendIds(env, viewer.id, now));
 	for (const id of await friendIds(env, viewer)) {
@@ -118,8 +130,14 @@ export async function listFriends(env, viewer, lang = langOf(viewer), now = Date
 }
 
 export async function onlineFriendCount(env, viewer, now = Date.now()) {
-	const ids = await friendIds(env, viewer);
-	if (!ids.length) return 0;
+	const all = await friendIds(env, viewer);
+	const ids = all.filter((id) => !maybeStandIn(id));
+	let elsewhere = 0; // as last heard: the main menu doesn't wait for other servers
+	if (ids.length < all.length) {
+		const { knownStatus } = await remote();
+		elsewhere = all.filter((id) => maybeStandIn(id) && ['online', 'busy'].includes(knownStatus(viewer.id, id)?.status)).length;
+	}
+	if (!ids.length) return elsewhere;
 	const marks = ids.map(() => '?').join(',');
 	const row = await env.DB.prepare(
 		`SELECT COUNT(*) n FROM users WHERE id IN (${marks}) AND last_action_ts > ? AND hide_presence = 0
@@ -127,7 +145,7 @@ export async function onlineFriendCount(env, viewer, now = Date.now()) {
 	)
 		.bind(...ids, now - ONLINE_MS, now)
 		.first();
-	return row?.n || 0;
+	return (row?.n || 0) + elsewhere;
 }
 
 /** "2 h ago", "yesterday", "5 days ago" */
@@ -179,9 +197,10 @@ export async function closeFriendIds(env, userId, now = Date.now()) {
 }
 
 /** Ends a friendship both ways (and forgets when they last talked). */
-export async function removeFriend(env, user, otherRef) {
+export async function removeFriend(env, user, otherRef, { tellServer = true } = {}) {
 	const otherId = (await resolveIdentity(env, otherRef).catch(() => null)) || String(otherRef);
 	const other = await getUser(env, otherId);
+	const elsewhere = tellServer && maybeStandIn(otherId) && (await friendIds(env, user)).includes(otherId);
 	const drop = async (u, gone) => {
 		const goneIds = new Set([String(gone.id), gone.telegramId ? String(gone.telegramId) : null].filter(Boolean));
 		const before = (u.friends || []).length;
@@ -198,6 +217,11 @@ export async function removeFriend(env, user, otherRef) {
 	await env.DB.prepare('DELETE FROM friend_contacts WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)')
 		.bind(user.id, otherId, otherId, user.id)
 		.run();
+	if (elsewhere) {
+		const telling = remote().then((r) => r.friendRemoved(env, user.id, otherId)).catch((e) => console.error('[FED-FRIENDS]', e?.message || e));
+		if (globalThis.ctx?.waitUntil) globalThis.ctx.waitUntil(telling);
+		else await telling;
+	}
 }
 
 /** Accepting a friend request: account ids on both sides. */
@@ -242,6 +266,7 @@ export async function requestChat(env, from, toRef, token = env.BOT_TOKEN, now =
 	const toName = nameOf(to, lang);
 	const key = `fchat:${from.id}:${to.id}`;
 	if (await onCooldown(env, key, now)) return fail('cooldown', t(lang, 'err_friend_chat_cooldown', { name: toName }));
+	if (maybeStandIn(to.id)) return requestChatElsewhere(env, from, to, key, token, now);
 
 	const p = await presenceOf(env, from, to, lang, now);
 	const reachable = p.online && to.state !== 'in_1v1' && !(await isUserJailed(env, to.id).catch(() => false));
@@ -254,8 +279,21 @@ export async function requestChat(env, from, toRef, token = env.BOT_TOKEN, now =
 	}
 
 	const id = `fc${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+	const sent = await askCard(env, from, to, id, token);
+	const waiting = await sendMessageHTML(from.id, t(lang, 'msg_friend_chat_waiting', { name: esc(toName) }), token).catch(() => null);
+	await saveChatRequest(env, id, from, to, now, sent, waiting);
+	return { ok: true, live: true, id };
+}
+
+const saveChatRequest = (env, id, from, to, now, sent, waiting) =>
+	env.DB.prepare('INSERT INTO friend_chat_requests (id, from_id, to_id, created_at, to_message_id, from_message_id) VALUES (?, ?, ?, ?, ?, ?)')
+		.bind(id, from.id, to.id, now, sent?.result?.message_id || null, waiting?.result?.message_id || null)
+		.run();
+
+/** "X wants to chat" with Accept / Not now. */
+function askCard(env, from, to, id, token) {
 	const toLang = langOf(to);
-	const sent = await sendMessageHTML(to.id, t(toLang, 'msg_friend_chat_request', { name: esc(nameOf(from, toLang)) }), token, {
+	return sendMessageHTML(to.id, t(toLang, 'msg_friend_chat_request', { name: esc(nameOf(from, toLang)) }), token, {
 		reply_markup: {
 			inline_keyboard: [
 				[
@@ -265,11 +303,48 @@ export async function requestChat(env, from, toRef, token = env.BOT_TOKEN, now =
 			],
 		},
 	}).catch(() => null);
-	const waiting = await sendMessageHTML(from.id, t(lang, 'msg_friend_chat_waiting', { name: esc(toName) }), token).catch(() => null);
-	await env.DB.prepare('INSERT INTO friend_chat_requests (id, from_id, to_id, created_at, to_message_id, from_message_id) VALUES (?, ?, ?, ?, ?, ?)')
-		.bind(id, from.id, to.id, now, sent?.result?.message_id || null, waiting?.result?.message_id || null)
-		.run();
-	return { ok: true, live: true, id };
+}
+
+/** The friend is on another server: that server asks them, or leaves them an invite. */
+async function requestChatElsewhere(env, from, to, key, token, now) {
+	const lang = langOf(from);
+	const name = esc(nameOf(to, lang));
+	const id = crypto.randomUUID();
+	await saveChatRequest(env, id, from, to, now); // first: the answer can be quick
+	const asked = await (await remote()).askToChat(env, from, to.id, id);
+	if (asked === 'live') {
+		await setCooldown(env, key, now + CHAT_REQUEST_COOLDOWN_MS);
+		const waiting = await sendMessageHTML(from.id, t(lang, 'msg_friend_chat_waiting', { name }), token).catch(() => null);
+		await env.DB.prepare('UPDATE friend_chat_requests SET from_message_id = ? WHERE id = ?').bind(waiting?.result?.message_id || null, id).run();
+		return { ok: true, live: true, id };
+	}
+	await env.DB.prepare('DELETE FROM friend_chat_requests WHERE id = ?').bind(id).run();
+	if (asked === 'invited') {
+		await setCooldown(env, key, now + CHAT_REQUEST_COOLDOWN_MS);
+		return { ok: true, live: false, message: t(lang, 'msg_friend_chat_offline_left_invite', { name }) };
+	}
+	if (asked === 'not_friends') {
+		await removeFriend(env, from, to.id, { tellServer: false });
+		return fail('not_friends', t(lang, 'err_not_friends'));
+	}
+	return fail('unreachable', asked.error);
+}
+
+/** A friend on another server (`from`, a stand-in) wants to chat. @returns {Promise<boolean>} asked live? */
+export async function receiveChatRequest(env, from, to, id, token = env.BOT_TOKEN, now = Date.now()) {
+	const key = `fchat:${from.id}:${to.id}`;
+	if (await onCooldown(env, key, now)) return false; // their server should have said so
+	await setCooldown(env, key, now + CHAT_REQUEST_COOLDOWN_MS - 60 * 1000);
+	const { isUserJailed } = await import('../lib/db.js');
+	const p = await presenceOf(env, from, to, langOf(to), now);
+	if (!p.online || to.state === 'in_1v1' || (await isUserJailed(env, to.id).catch(() => false))) {
+		await leaveInvite(env, from, to);
+		return false;
+	}
+	await saveChatRequest(env, id, from, to, now);
+	const sent = await askCard(env, from, to, id, token);
+	await env.DB.prepare('UPDATE friend_chat_requests SET to_message_id = ? WHERE id = ?').bind(sent?.result?.message_id || null, id).run();
+	return true;
 }
 
 async function leaveInvite(env, from, to) {
@@ -308,6 +383,7 @@ export async function declineChatRequest(env, decliner, requestId, token = env.B
 	if (!r || r.to_id !== decliner.id || r.status !== 'open') return fail('gone', t(lang, 'err_friend_chat_gone'));
 	await env.DB.prepare("UPDATE friend_chat_requests SET status = 'declined' WHERE id = ?").bind(requestId).run();
 	await edit(env, r.to_id, r.to_message_id, t(lang, 'msg_friend_chat_declined_card'), token);
+	if (maybeStandIn(r.from_id)) await (await remote()).declineChat(env, decliner.id, r.from_id, r.id);
 	const from = await getUser(env, r.from_id);
 	if (from) {
 		const fl = langOf(from);
@@ -328,7 +404,7 @@ async function expireChatRequests(env, token, now) {
 		const [from, to] = [await getUser(env, r.from_id), await getUser(env, r.to_id)];
 		if (to) await edit(env, to.id, r.to_message_id, t(langOf(to), 'msg_friend_chat_missed_card', { name: esc(nameOf(from, langOf(to))) }), token);
 		if (from && to) {
-			await leaveInvite(env, from, to).catch(() => {});
+			if (!maybeStandIn(to.id)) await leaveInvite(env, from, to).catch(() => {}); // their server does it there
 			const fl = langOf(from);
 			await sendMessageHTML(from.id, t(fl, 'msg_friend_chat_no_answer', { name: esc(nameOf(to, fl)) }), token).catch(() => {});
 		}
