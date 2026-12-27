@@ -5,12 +5,14 @@
 //   POST                    { nsfw?, rooms?, custom?, setupDone?, brand?, matching? }
 //   POST   /logo            { data }    the server's logo (base64 PNG, JPEG or WebP)
 //   DELETE /logo
+//   POST   /invite                      a new invite link; the old one stops working
 //   POST   /telegram        { token }   connect a bot: check it, set its webhook,
 //                                       commands and description
 //   DELETE /telegram                    disconnect it again
 // A bot configured in the environment (BOT_TOKEN) is shown but can't be changed here.
 
 import { brand, brandName, cleanBrand, removeLogo, saveLogo } from '../../config/brand.js';
+import { inviteOnly, newCode } from '../../config/signups.js';
 import { matchingRules } from '../../platform/federation/network.js';
 import { instanceSettings, saveInstanceSettings, roomCatalog, customRoomId, ensureInstanceSettings } from '../../config/instance.js';
 
@@ -42,7 +44,9 @@ function view(env) {
 	const s = instanceSettings();
 	const base = String(env.PUBLIC_BASE_URL || '');
 	return {
-		settings: { setupDone: !!s.setupDone, nsfw: s.nsfw !== false, rooms: Array.isArray(s.rooms) ? s.rooms : null, custom: s.custom || [], welcomeBot: s.welcomeBot !== false, matching: matchingRules() },
+		settings: { setupDone: !!s.setupDone, nsfw: s.nsfw !== false, rooms: Array.isArray(s.rooms) ? s.rooms : null, custom: s.custom || [], welcomeBot: s.welcomeBot !== false, matching: matchingRules(), signups: inviteOnly(env) ? 'invite' : 'open' },
+		// Whoever has this link can make an account while sign-ups are invite-only.
+		invite: inviteOnly(env) && s.inviteCode ? { web: `${String(env.WEBAPP_URL || base).replace(/\/$/, '')}/#invite=${s.inviteCode}`, telegram: env.BOT_USERNAME ? `https://t.me/${env.BOT_USERNAME}?start=invite_${s.inviteCode}` : null } : null,
 		// What was typed in (null: the default is used), and how it looks now.
 		brand: { name: s.brand?.name || null, tagline: s.brand?.tagline || null, welcome: s.brand?.welcome || null, color: s.brand?.color || null, topic: s.brand?.topic || null, languages: s.brand?.languages || [], logo: brand(env).logo },
 		// GIF search: whether a key is set, and where from (the key itself never leaves the server).
@@ -139,6 +143,7 @@ function cleanCustom(list, nsfw) {
 export async function handleSetupApi(request, env, { role, sub, method, body }) {
 	if (role !== 'admin') return json({ error: 'admin_only' }, 403);
 	await ensureInstanceSettings(env, { force: true });
+	if (inviteOnly(env) && !instanceSettings().inviteCode) await saveInstanceSettings(env, { inviteCode: newCode() });
 
 	if (sub === 'telegram') {
 		if (method === 'POST') return connectTelegram(env, body.token);
@@ -158,6 +163,10 @@ export async function handleSetupApi(request, env, { role, sub, method, body }) 
 		await saveInstanceSettings(env, { brand: { ...(instanceSettings().brand || {}), logoVersion } });
 		return json({ ok: true, ...view(env) });
 	}
+	if (sub === 'invite' && method === 'POST') {
+		await saveInstanceSettings(env, { inviteCode: newCode() });
+		return json({ ok: true, ...view(env) });
+	}
 	if (!sub && method === 'GET') return json(view(env));
 	if (!sub && method === 'POST') {
 		const patch = {};
@@ -171,6 +180,10 @@ export async function handleSetupApi(request, env, { role, sub, method, body }) 
 		const custom = cleanCustom(body.custom, nsfw);
 		if (custom) patch.custom = custom;
 		if (typeof body.setupDone === 'boolean') patch.setupDone = body.setupDone;
+		if (body.signups === 'open' || body.signups === 'invite') {
+			patch.signups = body.signups;
+			if (body.signups === 'invite' && !instanceSettings().inviteCode) patch.inviteCode = newCode();
+		}
 		if (typeof body.welcomeBot === 'boolean') patch.welcomeBot = body.welcomeBot;
 		if (typeof body.giphyKey === 'string') {
 			const key = body.giphyKey.trim();

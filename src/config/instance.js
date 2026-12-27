@@ -187,7 +187,10 @@ export async function claimFirstAdmin(env, userId) {
 		.run()
 		.catch(() => null);
 	const made = (res?.meta?.changes ?? res?.changes ?? 0) > 0;
-	if (made) console.log(`[SETUP] ${userId} is the first account: made admin`);
+	if (made) {
+		console.log(`[SETUP] ${userId} is the first account: made admin`);
+		await env.DB.prepare("DELETE FROM kv_store WHERE key = 'setup_link'").run().catch(() => {}); // used (config/signups.js)
+	}
 	return made;
 }
 

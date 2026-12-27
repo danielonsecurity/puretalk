@@ -124,3 +124,27 @@ database. The SQL goes through a D1-style interface (`prepare/bind/first/all/run
 so a Postgres adapter is possible, but some SQLite-specific statements
 (`INSERT OR REPLACE`, `ON CONFLICT ... DO UPDATE`, `RETURNING`) would need
 checking. Federation does not change this: each instance keeps its own database.
+
+## Hosting a server for someone else
+
+Three settings make a server safe to hand over:
+
+| Setting | |
+|---|---|
+| `SETUP_LINK=required` | Nobody can sign up until the owner opens their setup link, which makes them admin. Without it the first to sign up becomes admin, and new addresses are easy to find (HTTPS certificates are listed publicly). |
+| `SIGNUPS=invite` | Sign-ups start invite-only. The owner gets an invite link, and can open sign-ups, in the setup wizard (*Content*). |
+| `OUTGOING_PUBLIC_ONLY=1` | The server never connects to private addresses, so its admin can't reach your network by typing one in (Node only). |
+
+Start it, then make the link and send it privately. It works once, for 7 days; running the
+command again replaces it:
+
+```sh
+docker compose exec puretalk puretalk-admin setup-link
+```
+
+An idle server needs about 45 MB of memory of its own (115 MB with shared files). Set limits
+in its compose file (`mem_limit`, `cpus`, `pids_limit`) and keep an eye on `./data`: Docker
+doesn't limit disk space. To move out, its owner takes the `data` folder along.
+
+**Other people's bots** are programs: read their code, and run them in a container whose
+network can't reach your own. The bots from the store (puretalk-bots) need no reading.

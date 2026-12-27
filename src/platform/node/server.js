@@ -457,6 +457,7 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 // Run directly: node --experimental-sqlite src/platform/node/server.js
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	loadDotEnv(join(process.cwd(), '.env'));
+	if (process.env.OUTGOING_PUBLIC_ONLY === '1') (await import('./public-only.js')).onlyPublicConnections();
 	const env = buildEnv();
 	const app = await startServer({ env });
 	const stop = async () => {

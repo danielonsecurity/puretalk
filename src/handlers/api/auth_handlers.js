@@ -28,6 +28,9 @@ export async function handleGuestAuth(request, env) {
 	}
 
 	const body = await request.json().catch(() => ({}));
+	const { refuseSignup } = await import('../../config/signups.js');
+	const refused = await refuseSignup(env, body.invite, { guest: true });
+	if (refused) return refused;
 	const age = body.age;
 	const nsfwEnabled = body.nsfwEnabled;
 
@@ -101,6 +104,13 @@ export async function handleRegister(request, env) {
 				status: 409,
 				headers: { 'Content-Type': 'application/json', ...getCorsHeaders(request) },
 			});
+		}
+
+		// A guest here is in already; a new server's first account needs its setup link either way.
+		const { refuseSignup, signupMode } = await import('../../config/signups.js');
+		if (!(await getSessionUser(request, env)) || (await signupMode(env)) === 'setup') {
+			const refused = await refuseSignup(env, body.invite);
+			if (refused) return refused;
 		}
 
 		const passwordHash = await hashPassword(password);
@@ -312,7 +322,8 @@ export async function handleVerify(request, env) {
 
 export async function handleTelegramAuth(request, env) {
 	try {
-		const payload = await request.json().catch(() => ({}));
+		// (invite isn't Telegram's, so it isn't in what it signed)
+		const { invite, ...payload } = await request.json().catch(() => ({}));
 		const isValid = await verifyTelegramHash(payload, env.BOT_TOKEN);
 		if (!isValid) {
 			return new Response(JSON.stringify({ error: 'Unauthorized', message: 'Telegram verification failed.' }), {
@@ -329,6 +340,11 @@ export async function handleTelegramAuth(request, env) {
 
 		if (!finalId) {
 			const activeUser = await getSessionUser(request, env);
+			const { refuseSignup, signupMode } = await import('../../config/signups.js');
+			if (!activeUser || (await signupMode(env)) === 'setup') {
+				const refused = await refuseSignup(env, invite);
+				if (refused) return refused;
+			}
 			finalId = activeUser ? activeUser.id : crypto.randomUUID();
 
 			// Bind mapping row
@@ -372,7 +388,7 @@ export async function handleTelegramAuth(request, env) {
 
 export async function handleGoogleAuth(request, env) {
 	try {
-		const { idToken } = await request.json().catch(() => ({}));
+		const { idToken, invite } = await request.json().catch(() => ({}));
 		if (!idToken) {
 			return new Response(JSON.stringify({ error: 'Bad Request', message: 'Missing ID Token.' }), {
 				status: 400,
@@ -400,6 +416,11 @@ export async function handleGoogleAuth(request, env) {
 			finalId = systemUserId.id;
 		} else {
 			const activeUser = await getSessionUser(request, env);
+			const { refuseSignup, signupMode } = await import('../../config/signups.js');
+			if (!activeUser || (await signupMode(env)) === 'setup') {
+				const refused = await refuseSignup(env, invite);
+				if (refused) return refused;
+			}
 			finalId = activeUser ? activeUser.id : crypto.randomUUID();
 
 			await env.DB.prepare('INSERT INTO identities (id, web_id, created_at) VALUES (?, ?, ?)').bind(finalId, googleId, Date.now()).run();

@@ -237,7 +237,7 @@ export async function handleMessage(msg, env, ctx) {
 
 async function handleMessageInner(msg, env, ctx) {
 	const chatId = msg.chat.id.toString();
-	const text = msg.text || '';
+	let text = msg.text || '';
 	const token = env.BOT_TOKEN;
 	const adminId = env.ADMIN_ID ? env.ADMIN_ID.toString() : '0';
 
@@ -256,6 +256,17 @@ async function handleMessageInner(msg, env, ctx) {
 	// Load the user relationally
 	let user = await getUser(env, chatId);
 	const isNewUser = !user;
+	if (isNewUser && (msg._transport || 'telegram') === 'telegram') {
+		// An invite-only server: t.me/<bot>?start=invite_<code> (config/signups.js).
+		const code = /^\/start\s+invite_([a-f0-9]+)$/i.exec(text)?.[1];
+		const { checkSignup } = await import('../config/signups.js');
+		// Someone with a web account linking their Telegram to it is in already.
+		const link = /^\/start\s+tglogin_(\w+)$/.exec(text)?.[1];
+		const linking = link && (await env.DB.prepare("SELECT 1 FROM tg_logins WHERE code = ? AND kind = 'link' AND status = 'pending' AND expires_at > ?").bind(link, Date.now()).first());
+		const no = linking ? null : await checkSignup(env, code);
+		if (no) return (await import('../lib/telegram.js')).tg('sendMessage', { chat_id: chatId, text: `🔒 ${no.message}` });
+		if (code) msg.text = text = '/start';
+	}
 	if (!user) {
 		user = freshUser();
 	}
