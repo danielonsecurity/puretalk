@@ -1,8 +1,8 @@
 # Builds the PureTalk image (server + web app) and publishes it to GitHub's
 # container registry: ghcr.io/danielonsecurity/puretalk (docs/INSTALL.md).
 #
-#   push to main          -> :edge
-#   tag v1.2.3            -> :1.2.3, :1.2, :1, :latest
+#   push to main          -> :latest (and :edge, its old name)
+#   tag v1.2.3            -> :1.2.3, :1.2, :1
 #   Actions -> Run workflow (e.g. after a change in puretalk-webapp)
 #
 # For amd64 and arm64 (Raspberry Pi, ARM servers, Apple silicon).
@@ -65,7 +65,9 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
           tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
             type=edge,branch=main
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}

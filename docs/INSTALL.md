@@ -220,7 +220,7 @@ docker compose pull && docker compose --profile https up -d
 
 New database migrations are applied on start; take a backup first (next step).
 To stay on one release, set `PURETALK_VERSION=1.0` (for example) in `.env`; `latest`
-follows every release, `edge` follows the newest code.
+follows the newest code.
 
 **Building it yourself** (to run your own changes): clone `puretalk` and
 `puretalk-webapp` next to each other, then in `puretalk`:
