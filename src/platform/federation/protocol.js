@@ -1,21 +1,17 @@
 // src/platform/federation/protocol.js
 //
 // What this server speaks, and what the others do. GET /api/federation/v1/server
-// carries { protocol, min_protocol, capabilities }; servers from before that say
-// protocol 1 and no capabilities. Check a capability, never a version number,
+// carries { protocol, min_protocol, capabilities }. Everything in PROTOCOL.md that isn't
+// a capability is there in every server. Check a capability, never a version number,
 // before relying on something new.
 
 export const NETWORK = 'puretalk';
 export const PROTOCOL = 2;
 /** The oldest protocol we still talk to. */
-export const MIN_PROTOCOL = 1;
+export const MIN_PROTOCOL = 2;
 
 export const CAPABILITIES = [
-	'sig2', // requests signed for one destination, usable once (keys.js)
 	'media', // takes files at /media/<ext> (media.js)
-	'dedupe', // a message sent twice with the same ref is shown once, so it's safe to retry (outbox.js)
-	'chat-id', // /chat/send and /chat/end carry the id of the chat they belong to
-	'lean-offer', // names and bios only travel once a match is confirmed (match.js)
 ];
 
 const TIMEOUT_MS = 8000;
@@ -47,8 +43,8 @@ export async function fetchServerInfo(url) {
 	}
 	if (!res.ok) throw { error: 'not_puretalk', message: `${nameOf(url)} answered HTTP ${res.status}: is it a PureTalk server?` };
 	const info = (await res.json().catch(() => null)) || {};
-	// Any software may speak the protocol; `network` names it (servers from before protocol 2 only say software: puretalk).
-	if ((info.network !== NETWORK && info.software !== NETWORK) || !info.key || !info.name)
+	// Any software may speak the protocol; `network` names it.
+	if (info.network !== NETWORK || !info.key || !info.name)
 		throw { error: 'not_puretalk', message: `${nameOf(url)} is not on the PureTalk network.` };
 	if (String(info.name).toLowerCase() !== nameOf(url)) {
 		throw { error: 'name_mismatch', message: `${nameOf(url)} calls itself "${info.name}". Its FEDERATION_NAME must match its address.` };

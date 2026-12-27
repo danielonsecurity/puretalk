@@ -24,7 +24,7 @@ import { signedPost } from './client.js';
 import { limited, remoteProfile } from './limits.js';
 import { MEDIA_KINDS, mediaOf, mediaUrlAllowed, putMedia } from './media.js';
 import { deliver, outboxTick } from './outbox.js';
-import { once, supports, undoOnce } from './protocol.js';
+import { once, undoOnce } from './protocol.js';
 
 const STANDIN_PREFIX = 'fedfed'; // stand-in ids look like 'fedfed..-....-4...-....-............'
 const PENDING_MS = 30_000;
@@ -182,9 +182,8 @@ export async function offerToPeers(env, userId, { servers = OFFER_SERVERS, attem
 			while (!over && queue.length) {
 				const peer = queue.shift();
 				const ticket = crypto.randomUUID();
-				const isLean = await supports(env, peer.url, 'lean-offer');
 				const profile = publicProfile(user);
-				const { status, data } = await signedPost(env, `${peer.url}/api/federation/v1/match/offer`, { ticket, user: isLean ? lean(profile) : profile }, { timeout: OFFER_TIMEOUT_MS });
+				const { status, data } = await signedPost(env, `${peer.url}/api/federation/v1/match/offer`, { ticket, user: lean(profile) }, { timeout: OFFER_TIMEOUT_MS });
 				if (status === 0) await env.DB.prepare('UPDATE fed_peers SET down_until = ? WHERE name = ?').bind(Date.now() + DOWN_MS, peer.name).run();
 				const candidate = status === 200 ? data.candidate : null;
 				if (!candidate) continue;
@@ -253,7 +252,7 @@ async function accept(env, user, peer, ticket, candidate, profile) {
 		}
 		await claim(env, userId, 'fed_pending', 'searching');
 		// No answer: they may have put their user in a chat with nobody. Tell them it's off.
-		if (confirmed.status === 0 && (await supports(env, peer.url, 'chat-id'))) {
+		if (confirmed.status === 0) {
 			ctxWait(deliver(env, { peer: peer.name, stand_in: standIn, chat: ticket, path: '/api/federation/v1/chat/end', payload: { from: userId, to: them.id, chat: ticket } }));
 		}
 		return 'lapsed';
@@ -315,8 +314,7 @@ export async function handleOffer(env, peer, body) {
 	}
 	const cand = await getUser(env, candId);
 	const profile = publicProfile({ ...cand, id: candId });
-	// A server that offers without a name gets ours without one, until it confirms.
-	return { status: 200, data: { candidate: body.user.nickname === undefined ? lean(profile) : profile } };
+	return { status: 200, data: { candidate: lean(profile) } }; // the name comes with the confirmation
 }
 
 export async function handleConfirm(env, peer, body) {
@@ -377,8 +375,8 @@ export async function forwardToPeer(env, user, standIn, msg) {
 	return result !== 'gone';
 }
 
-/** Did this belong to an earlier chat of the same two people? (Servers before protocol 2 don't say.) */
-const otherChat = (row, body) => !!body?.chat && !!row.chat && body.chat !== row.chat;
+/** Did this belong to an earlier chat of the same two people? */
+const otherChat = (row, body) => body?.chat !== row.chat;
 
 async function activeStandIn(env, peer, remoteUserId, localUserId) {
 	const row = await env.DB.prepare('SELECT * FROM fed_partners WHERE peer = ? AND remote_user_id = ? AND active = 1')
@@ -450,7 +448,8 @@ export async function endedByRemote(env, standInId, chat) {
 	const s = await getUser(env, standInId);
 	if (s?.state !== 'in_1v1') return;
 	const { dispatchCallback } = await import('../../handlers/api/dispatch.js');
-	await dispatchCallback(env, standInId, 'confirm_stop_yes').catch((e) => console.error('[FED-MATCH] end:', e?.message || e));
+	// internal: not a tap, so the double-tap guard can't swallow it.
+	await dispatchCallback(env, standInId, 'confirm_stop_yes', null, { transport: 'internal' }).catch((e) => console.error('[FED-MATCH] end:', e?.message || e));
 }
 
 export async function handleChatEnd(env, peer, body) {
@@ -530,6 +529,6 @@ export async function handleReport(env, peer, body) {
 	const { REPORT_REASONS } = await import('../../config/constants.js');
 	const idx = Math.max(0, REPORT_REASONS.indexOf(String(body.reason || 'other')));
 	const { dispatchCallback } = await import('../../handlers/api/dispatch.js');
-	await dispatchCallback(env, row.user_id, `report_reason_${row.local_partner_id}_${idx}`);
+	await dispatchCallback(env, row.user_id, `report_reason_${row.local_partner_id}_${idx}`, null, { transport: 'internal' });
 	return { status: 200, data: { ok: true } };
 }

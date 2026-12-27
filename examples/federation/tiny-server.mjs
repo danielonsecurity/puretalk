@@ -37,7 +37,7 @@ export function createTinyServer({ url, user = { nickname: 'Echo', age: '30', ge
 	let held = null; // { ticket, peer, until }: reserved, not confirmed yet
 	let chat = null; // { id, peer, them }
 
-	const about = { network: 'puretalk', software: 'tiny-server', name, url, key: myKey, protocol: 2, min_protocol: 2, mode: 'open', capabilities: ['sig2', 'dedupe', 'chat-id', 'lean-offer'], online: 1, rooms: 0, nsfw: false };
+	const about = { network: 'puretalk', software: 'tiny-server', name, url, key: myKey, protocol: 2, min_protocol: 2, mode: 'open', capabilities: [], online: 1, rooms: 0, nsfw: false };
 
 	async function call(server, path, payload) {
 		const body = JSON.stringify(payload);
@@ -101,7 +101,7 @@ export function createTinyServer({ url, user = { nickname: 'Echo', age: '30', ge
 			return { ok: true, user: me };
 		},
 		'/chat/send': (peer, b) => {
-			if (!chat || chat.peer !== peer || chat.them !== b.from || b.to !== me.id || (b.chat && b.chat !== chat.id)) throw [409, 'no_chat'];
+			if (!chat || chat.peer !== peer || chat.them !== b.from || b.to !== me.id || b.chat !== chat.id) throw [409, 'no_chat'];
 			if (b.ref && !once(`msg:${peer}:${b.ref}`)) return { ok: true };
 			const c = chat;
 			const text = b.text || (b.media ? `a ${b.media.kind}` : '');
@@ -112,7 +112,7 @@ export function createTinyServer({ url, user = { nickname: 'Echo', age: '30', ge
 			return { ok: true };
 		},
 		'/chat/end': (peer, b) => {
-			if (chat && chat.peer === peer && chat.them === b.from && (!b.chat || b.chat === chat.id)) chat = null;
+			if (chat && chat.peer === peer && chat.them === b.from && b.chat === chat.id) chat = null;
 			return { ok: true };
 		},
 		'/peers': () => ({ peers: [...peers].map(([n, p]) => ({ name: n, ...p })) }),

@@ -90,11 +90,6 @@ traffic isn't encrypted. Each server has an Ed25519 key pair created on first
 start (`kv_store.federation_key`) and signs every server-to-server request. A
 signature is good for one server, once, within 5 minutes.
 
-Servers from before protocol 2 sign without saying who the request is for. They're
-still accepted, but an old-style signature is refused from any server known to sign
-the new way. Once every server you care about is updated, set
-`FEDERATION_LEGACY_SIGNATURES=off`.
-
 A signature alone doesn't prove a name, so before a server is trusted its
 address must serve the same name and key (`GET /api/federation/v1/server`).
 That's checked when a server introduces itself (`POST /api/federation/v1/hello`)
@@ -130,7 +125,6 @@ Everything can be done in the admin panel; these are the optional defaults.
 | `FEDERATION_HOSTS` | Servers to always connect to, comma-separated, in either mode |
 | `FEDERATION_AUTO_APPROVE` | Server names accepted without approval, or `*` (testing) |
 | `FEDERATION_NAME` | Only if the name must differ from the address host; others check that they match, so normally leave it unset |
-| `FEDERATION_LEGACY_SIGNATURES=off` | Refuse servers from before protocol 2 |
 | `FEDERATION=off` | Turn federation off |
 
 Visiting works from Node servers and Cloudflare alike (there, the visitor's own
@@ -149,8 +143,8 @@ keeps its own copy, deletes it with its other uploads (48 hours by default) and 
 like any file sent there. So a server without a public address can send media too.
 GIPHY and RedGIFs links go as links.
 
-Both servers need this version. In 1-on-1s an older server gets a link instead, as
-before; when visiting one, you're told that it can't receive files.
+A server that takes no files (it doesn't list `media`) gets a link instead in 1-on-1s;
+when visiting one, you're told that it can't receive files.
 
 ## Not yet
 

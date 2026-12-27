@@ -12,7 +12,7 @@
 // (never the sender's word), so nothing that runs in a browser can be stored.
 
 import { signRequest } from './keys.js';
-import { peerInfo } from './protocol.js';
+import { supports } from './protocol.js';
 import { limited, readBody } from './limits.js';
 import { extOf, getTelegramFilePath, proxyUrlFor } from '../web/media.js';
 import { CONTENT_TYPES, keyOfOwnMedia, mediaOrigins, readMedia, storeMedia } from '../storage.js';
@@ -92,12 +92,13 @@ async function load(env, kind, ref) {
 /**
  * Gives a file to another server.
  * @returns {{url: string} | {error: 'too_big'|'gone'|'unsupported'|'failed'}}
- *   url: what to send in its place there. unsupported: that server is too old for this.
+ *   url: what to send in its place there. unsupported: that server takes no files.
  */
 export async function handOver(env, serverUrl, { kind, ref }) {
 	try {
 		const file = await load(env, kind, ref);
 		if (!file) return { url: ref };
+		if (!(await supports(env, serverUrl, 'media'))) return { error: 'unsupported' };
 		if (file.error) return file;
 		// Telegram names voice messages .oga
 		let ext = file.ext === 'oga' ? 'ogg' : file.ext;
@@ -111,8 +112,6 @@ export async function handOver(env, serverUrl, { kind, ref }) {
 			signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
 		});
 		if (res.status === 404) return { error: 'unsupported' }; // no storage there
-		// A server from before protocol 2 may not know this address, and takes it for an oversized or badly signed request.
-		if ([401, 413].includes(res.status) && !((await peerInfo(env, serverUrl))?.protocol >= 2)) return { error: 'unsupported' };
 		if (res.status === 413) return { error: 'too_big' };
 		const data = await res.json().catch(() => ({}));
 		return res.ok && /^https?:\/\//.test(data.url || '') ? { url: data.url } : { error: 'failed' };

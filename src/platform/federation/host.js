@@ -14,7 +14,7 @@
 //   POST /api/federation/v1/match/offer|confirm, /chat/send|end   1-on-1 across servers (match.js)
 
 import { MAX_SKEW_MS, serverKey, verifyRequest } from './keys.js';
-import { CAPABILITIES, MIN_PROTOCOL, NETWORK, PROTOCOL, once, refreshInfo } from './protocol.js';
+import { CAPABILITIES, MIN_PROTOCOL, NETWORK, PROTOCOL, once } from './protocol.js';
 import { limited, readBody, remoteProfile } from './limits.js';
 import { saveUser, getUser } from '../../lib/db.js';
 import { freshUser } from '../../core/user.js';
@@ -34,23 +34,6 @@ export async function getFederatedAccount(env, userId) {
 const REQUESTS_PER_MINUTE = 1200; // from one server
 const NEWCOMERS_PER_MINUTE = 30; // introductions, all together: each makes us fetch an address
 const MAX_BODY_BYTES = 16 * 1024;
-const LEGACY_CHECK_MS = 5 * 60 * 1000;
-
-/**
- * An old-style signature isn't tied to this server: another one may be passing on what
- * it was sent. Refuse it from any server known to sign the new way. (One that went back
- * to an older version is believed when its own https address says so.)
- */
-async function checkLegacySignature(env, peer) {
-	let signsV2 = !!peer.signs_v2 || String(peer.capabilities || '').includes('"sig2"');
-	const reachable = peer.verified && peer.url;
-	if (reachable && (!(peer.checked_at > Date.now() - LEGACY_CHECK_MS) || (signsV2 && peer.url.startsWith('https://')))) {
-		const info = await refreshInfo(env, peer.url);
-		if (info?.capabilities.includes('sig2')) signsV2 = true;
-		else if (info && peer.url.startsWith('https://')) signsV2 = false;
-	}
-	if (signsV2) throw { status: 401, error: 'signature_outdated' };
-}
 
 async function authorizePeer(env, request, body) {
 	const signer = await verifyRequest(env, request, body);
@@ -71,10 +54,9 @@ async function authorizePeer(env, request, body) {
 	if (peer.status === 'pending') throw { status: 403, error: 'pending_approval' };
 	if (peer.status !== 'approved') throw { status: 403, error: 'blocked' };
 	if (await limited(env, `fedreq:${name}`, REQUESTS_PER_MINUTE)) throw { status: 429, error: 'slow_down' };
-	if (signer.version < 2) await checkLegacySignature(env, peer);
 	if (!(await once(env, signer.onceKey, 2 * MAX_SKEW_MS))) throw { status: 401, error: 'replayed' };
-	await env.DB.prepare('UPDATE fed_peers SET last_seen = ?, down_until = NULL, signs_v2 = ? WHERE name = ?')
-		.bind(Date.now(), signer.version >= 2 ? 1 : 0, name)
+	await env.DB.prepare('UPDATE fed_peers SET last_seen = ?, down_until = NULL WHERE name = ?')
+		.bind(Date.now(), name)
 		.run();
 	return name;
 }
@@ -223,7 +205,7 @@ export async function handleFederationRequest(request, env) {
 				const { dispatchCallback } = await import('../../handlers/api/dispatch.js');
 				const st = await env.DB.prepare('SELECT state FROM users WHERE id = ?').bind(row.user_id).first();
 				// In a 1v1 the partner must be told; elsewhere just leave the room / queue.
-				await dispatchCallback(env, row.user_id, st?.state === 'in_1v1' ? 'confirm_stop_yes' : 'force_stop').catch(() => {});
+				await dispatchCallback(env, row.user_id, st?.state === 'in_1v1' ? 'confirm_stop_yes' : 'force_stop', null, { transport: 'internal' }).catch(() => {});
 				await env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ? AND session_id LIKE 'fed_%'").bind(row.user_id).run();
 			}
 			return json({ ok: true });

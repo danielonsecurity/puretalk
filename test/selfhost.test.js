@@ -95,7 +95,7 @@ describe('federation', () => {
 		const before = globalThis.fetch;
 		globalThis.fetch = async (input, init) => {
 			const url = typeof input === 'string' ? input : input.url;
-			if (url === 'https://other.test/api/federation/v1/server') return Response.json({ name: 'other.test', key: 'NEW', url: 'https://other.test', mode: 'open', software: 'puretalk', protocol: 1 });
+			if (url === 'https://other.test/api/federation/v1/server') return Response.json({ name: 'other.test', key: 'NEW', url: 'https://other.test', mode: 'open', network: 'puretalk', protocol: 2, min_protocol: 2, capabilities: [] });
 			return before(input, init);
 		};
 		try {

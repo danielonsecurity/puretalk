@@ -3,12 +3,10 @@
 // Gets a 1-on-1's messages to the other server, in order. A message it doesn't take
 // (no answer, overloaded) waits in fed_outbox and is tried again after 2, 5 and 15
 // seconds, then every minute from the cron, for 10 minutes. The receiver shows a
-// message once however often it arrives (capability 'dedupe'); to servers without
-// that, each message is tried once, as before.
+// message once, however often it arrives.
 
 import { signedPost } from './client.js';
 import { handOver, peerLink } from './media.js';
-import { supports } from './protocol.js';
 
 const MAX_AGE_MS = 10 * 60 * 1000;
 const RETRY_S = [2, 5, 15];
@@ -53,13 +51,12 @@ async function tell(env, item, key, params = {}) {
 async function attempt(env, item) {
 	const url = await peerUrl(env, item.peer);
 	if (!url) return 'gone';
-	const canRetry = await supports(env, url, 'dedupe');
 
 	// A file is handed over first (media.js); `file` is our reference to it until then.
 	const { file, ...payload } = item.payload;
 	if (file) {
 		const given = await handOver(env, url, file);
-		if (given.error === 'failed' && canRetry) return 'retry';
+		if (given.error === 'failed') return 'retry';
 		if (given.error === 'too_big' || given.error === 'gone') {
 			await tell(env, item, given.error === 'too_big' ? 'fed_media_too_big' : 'fed_media_failed');
 			if (!payload.text) return 'sent';
@@ -73,7 +70,7 @@ async function attempt(env, item) {
 	const { status } = await signedPost(env, `${url}${item.path}`, payload, { timeout: TIMEOUT_MS });
 	if (status === 200) return 'sent';
 	if (status === 409 || status === 404) return 'gone';
-	return canRetry && RETRYABLE.has(status) ? 'retry' : 'failed';
+	return RETRYABLE.has(status) ? 'retry' : 'failed';
 }
 
 async function chatIsGone(env, item) {

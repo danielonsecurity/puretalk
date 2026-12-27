@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createHash, createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
+import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createHarness } from './harness.js';
 import { createTinyServer, signedText } from '../examples/federation/tiny-server.mjs';
@@ -78,12 +78,6 @@ function forger(name) {
 			'X-PT-Nonce': nonce,
 			'X-PT-Signature-2': sign(null, Buffer.from(signedText({ from: name, to, method: 'POST', path: API + path, time: String(time), nonce, body })), privateKey).toString('base64url'),
 		}),
-		oldHeaders: (path, body, time = Date.now()) => ({
-			'X-PT-Server': name,
-			'X-PT-Key': key,
-			'X-PT-Time': String(time),
-			'X-PT-Signature': sign(null, Buffer.from(`POST\n${API}${path}\n${time}\n${createHash('sha256').update(body).digest('base64url')}`), privateKey).toString('base64url'),
-		}),
 	};
 }
 const post = async (path, body, headers) => {
@@ -114,7 +108,7 @@ describe('signatures', () => {
 				body,
 				headers: { 'X-PT-Server': 'a.example', 'X-PT-To': 'b.example', 'X-PT-Key': '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo', 'X-PT-Time': '1767225600000', 'X-PT-Nonce': '0123456789abcdef', 'X-PT-Signature-2': sig },
 			});
-			expect(await verifyRequest({ ...h.env, FEDERATION_NAME: 'b.example' }, req, body)).toMatchObject({ name: 'a.example', version: 2 });
+			expect(await verifyRequest({ ...h.env, FEDERATION_NAME: 'b.example' }, req, body)).toMatchObject({ name: 'a.example', onceKey: 'req:a.example:0123456789abcdef' });
 		} finally {
 			vi.useRealTimers();
 		}
@@ -135,15 +129,11 @@ describe('signatures', () => {
 		expect(await post('/visit', visit, f.headers('/visit', visit, { time: Date.now() - 6 * 60000 }))).toMatchObject({ error: 'clock_skew' });
 	});
 
-	it('of the old kind are taken only from servers that never signed the new way', async () => {
-		const f = forger('old.example');
+	it('without a destination (as before protocol 2) are refused', async () => {
+		const f = forger('friend.example');
 		await addPeer(f);
-		const body = JSON.stringify({ remote_user_id: 'x' });
-		const old = f.oldHeaders('/leave', body);
-		expect((await post('/leave', body, old)).status).toBe(200);
-		expect(await post('/leave', body, old)).toMatchObject({ error: 'replayed' });
-		expect((await post('/leave', body, f.headers('/leave', body))).status).toBe(200); // it was updated
-		expect(await post('/leave', body, f.oldHeaders('/leave', body, Date.now() + 1))).toMatchObject({ status: 401, error: 'signature_outdated' });
+		const { 'X-PT-To': _, ...headers } = f.headers('/leave', '{}');
+		expect(await post('/leave', '{}', headers)).toMatchObject({ status: 401, error: 'wrong_destination' });
 	});
 });
 
@@ -151,7 +141,7 @@ describe('a hostile server', () => {
 	it("can't replace another server's key, from its own address or none", async () => {
 		const real = forger('real.example');
 		const evil = forger('real.example'); // claims the same name
-		const evilInfo = { network: 'puretalk', name: 'evil.example', key: evil.key, protocol: 2, capabilities: ['sig2'] };
+		const evilInfo = { network: 'puretalk', name: 'evil.example', key: evil.key, protocol: 2, capabilities: [] };
 		globalThis.fetch = async (url, init) => (String(url).startsWith('https://evil.example/') ? Response.json(evilInfo) : String(url).startsWith('https://real.example/') ? Promise.reject(new Error('down')) : realFetch(url, init));
 		for (const verified of [1, 0]) {
 			await h.db.prepare('DELETE FROM fed_peers').run();
@@ -319,5 +309,25 @@ describe('software that shares no code with PureTalk', () => {
 		expect((await js.call(py.url, '/chat/send', { chat: ticket, from: 'js1', to: 'pyecho', ref: 'm1', text: 'hi' })).status).toBe(200);
 		// The JavaScript one has no such chat, says so, and Python ends it: it's free for the next.
 		await waitFor(async () => (await js.call(py.url, '/match/offer', { ticket: 'ticket-ticket-ticket-2', user })).data.candidate);
+	});
+
+	it.skipIf(noPython)('a person chats from a terminal with chat.py', async () => {
+		const bea = await h.webUser({ profile: { nickname: 'Bea' } });
+		await bea.frame({ type: 'action', data: 'search_global' });
+		const port = await freePort();
+		const proc = spawn('python3', [fileURLToPath(new URL('../examples/federation/chat.py', import.meta.url)), `http://127.0.0.1:${port}`, String(port), base, 'Ada', '30', 'w']);
+		let log = '';
+		for (const out of [proc.stdout, proc.stderr]) out.on('data', (d) => (log += d));
+		closers.push(() => proc.kill());
+		const says = (re) => waitFor(async () => (await h.settle(), bea.botMessages().some((m) => re.test(m.text || ''))), 10000, () => log);
+		await waitFor(() => /talking to Bea/.test(log), 10000, () => log);
+		await says(/Ada 🌐127/);
+		proc.stdin.write('hello from python\n');
+		await says(/hello from python/);
+		await bea.text('hello back');
+		await waitFor(() => /> hello back/.test(log), 10000, () => log);
+		proc.stdin.write('/quit\n');
+		await says(/left|ended/i);
+		console.log(log);
 	});
 });

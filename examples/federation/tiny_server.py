@@ -2,7 +2,8 @@
 
 Written from docs/PROTOCOL.md alone: it shares no code with PureTalk, or with
 the JavaScript example next to it. It has one user, "Pyecho", who waits for a
-1-on-1 and says back what they're told, in capitals.
+1-on-1 and says back what they're told, in capitals. To make it yours, subclass
+TinyServer and write your own on_message(); chat.py next to it does that.
 
     pip install cryptography
     python tiny_server.py https://my.example.com 8080 https://puretalk.chat
@@ -70,7 +71,7 @@ http_client = urllib.request.build_opener(NoRedirects)
 
 
 class TinyServer:
-    def __init__(self, url):
+    def __init__(self, url, **user):
         self.url = url
         self.name = host_of(url)
         self.private_key = Ed25519PrivateKey.generate()
@@ -78,6 +79,7 @@ class TinyServer:
         self.user = {
             "id": "pyecho", "nickname": "Pyecho", "bio": "I'm a program.", "country": "",
             "age": "30", "gender": "a", "nsfwEnabled": False, "botLang": "en", "verified": True, "filters": None,
+            **user,
         }
         self.peers = {}  # name -> {"url", "key"}
         self.seen = {}  # nonces and message refs -> when to forget them
@@ -118,7 +120,75 @@ class TinyServer:
         self.peers[host_of(url)] = self.server_info(url)
         return self.call(url, "/hello", {"url": self.url})
 
-    # --- answering them ---
+    # --- your side: change these ---
+
+    def on_match(self, them):
+        """A chat started. them: nickname, age, gender, bio, country, server."""
+
+    def on_message(self, text):
+        self.say(text.upper())
+
+    def on_left(self):
+        """They left the chat."""
+
+    # --- talking to people ---
+
+    def look_for_someone(self):
+        """Asks every server we know for someone who's waiting. True when a chat started."""
+        lean = {k: v for k, v in self.user.items() if k not in ("nickname", "bio", "country")}
+        for peer, server in list(self.peers.items()):
+            ticket = secrets.token_urlsafe(18)
+            try:
+                status, answer = self.call(server["url"], "/match/offer", {"ticket": ticket, "user": lean})
+                them = answer.get("candidate") if status == 200 else None
+                if not them:
+                    continue
+                # Both servers check this, whatever the other one decided.
+                adult = re.fullmatch(r"1[89]|[2-9][0-9]", str(them.get("age")))
+                with self.lock:
+                    accept = bool(adult) and not self.chat
+                    if accept:
+                        self.chat = {"id": ticket, "peer": peer, "them": str(them["id"])}
+                status, answer = self.call(server["url"], "/match/confirm", {"ticket": ticket, "accept": accept, "user": self.user if accept else None})
+            except OSError:
+                status, accept = 0, self.chat is not None and self.chat["id"] == ticket
+            if not accept:
+                continue
+            if status == 200:
+                self.on_match({**(answer.get("user") or {}), "server": peer})
+                return True
+            self.chat = None
+        return False
+
+    def say(self, text):
+        """Sends a message to whoever we're chatting with. True when it arrived."""
+        chat = self.chat
+        if not chat:
+            return False
+        message = {"chat": chat["id"], "from": self.user["id"], "to": chat["them"], "ref": secrets.token_hex(8), "text": text}
+        for wait in (1, 3, 0):  # the same ref each time, so it's shown once
+            try:
+                status, _ = self.call(self.peers[chat["peer"]]["url"], "/chat/send", message)
+            except OSError:
+                status = 0
+            if status == 409:  # they no longer have this chat
+                with self.lock:
+                    if self.chat is chat:
+                        self.chat = None
+                        self.on_left()
+                return False
+            if status == 200:
+                return True
+            if wait:
+                time.sleep(wait)
+        return False
+
+    def leave(self):
+        chat, self.chat = self.chat, None
+        if chat:
+            self.call(self.peers[chat["peer"]]["url"], "/chat/end", {"chat": chat["id"], "from": self.user["id"], "to": chat["them"]})
+
+    # --- answering other servers ---
 
     def once(self, key):
         with self.lock:
@@ -153,7 +223,7 @@ class TinyServer:
             return {
                 "network": "puretalk", "software": "tiny-server-python", "name": self.name, "url": self.url,
                 "key": self.key, "protocol": 2, "min_protocol": 2, "mode": "open",
-                "capabilities": ["sig2", "dedupe", "chat-id", "lean-offer"],
+                "capabilities": [],
                 "online": 1, "rooms": 0, "nsfw": False,
             }
         sender, key, nonce = self.authenticate(headers, method, path, body)
@@ -211,10 +281,11 @@ class TinyServer:
         if held["until"] < now_ms():
             raise Refused(409, "gone")
         self.chat = {"id": held["ticket"], "peer": peer, "them": held["them"]}
+        self.on_match({**(data.get("user") or {}), "server": peer})
         return {"ok": True, "user": self.user}
 
     def is_current(self, peer, data):
-        return self.chat and self.chat["peer"] == peer and self.chat["them"] == data.get("from") and data.get("chat") in (None, self.chat["id"])
+        return self.chat and self.chat["peer"] == peer and self.chat["them"] == data.get("from") and data.get("chat") == self.chat["id"]
 
     def message(self, peer, data):
         if not self.is_current(peer, data) or data.get("to") != self.user["id"]:
@@ -222,23 +293,13 @@ class TinyServer:
         if data.get("ref") and not self.once(f"msg:{peer}:{data['ref']}"):
             return {"ok": True}  # sent again because our answer got lost
         text = str(data.get("text") or f"a {(data.get('media') or {}).get('kind', 'message')}")
-        threading.Thread(target=self.reply, args=(self.chat, text.upper(), data.get("ref")), daemon=True).start()
+        threading.Thread(target=self.on_message, args=(text,), daemon=True).start()
         return {"ok": True}
-
-    def reply(self, chat, text, reply_ref):
-        payload = {"chat": chat["id"], "from": self.user["id"], "to": chat["them"], "ref": secrets.token_hex(8), "reply_ref": reply_ref, "text": text}
-        try:
-            status, _ = self.call(self.peers[chat["peer"]]["url"], "/chat/send", payload)
-        except OSError:
-            return
-        if status == 409:  # they no longer have this chat
-            with self.lock:
-                if self.chat is chat:
-                    self.chat = None
 
     def end(self, peer, data):
         if self.is_current(peer, data):
             self.chat = None
+            self.on_left()
         return {"ok": True}
 
 

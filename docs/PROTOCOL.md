@@ -43,26 +43,22 @@ All paths below start with `/api/federation/v1`.
   "url": "https://chat.example.com",
   "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
   "protocol": 2,
-  "min_protocol": 1,
-  "capabilities": ["sig2", "dedupe", "chat-id", "lean-offer"],
+  "min_protocol": 2,
+  "capabilities": ["media"],
   "mode": "open",
   "description": "Optional, shown to people",
   "online": 12, "rooms": 3, "nsfw": false
 }
 ```
 
-`network`, `name`, `key`, `protocol` and `capabilities` are required. `name`
+`network`, `name`, `key`, `protocol`, `min_protocol` and `capabilities` are required;
+`capabilities` may be empty. `name`
 MUST be the host this was fetched from. Only a server's own address says what
 its key is: never take it from a third server. Don't follow redirects to
-another host. (Servers before protocol 2 have no `network`; they say
-`"software": "puretalk"`, and only accept others that do too.)
+another host.
 
 | Capability | Meaning |
 |---|---|
-| `sig2` | Signs and checks requests as below. Required in protocol 2 |
-| `dedupe` | Shows a message once however often its `ref` arrives, so sending can be retried |
-| `chat-id` | Understands `chat` in `/chat/send` and `/chat/end` |
-| `lean-offer` | Matching works without a name until it's confirmed |
 | `media` | Takes files at `/media/<ext>` |
 
 ## Signing
@@ -111,14 +107,6 @@ The receiver MUST check, and refuse with the given error otherwise:
 ```
 o_v2kgd5rHarF41m5Tm9IJ7XF5c0R4TcVztHcqVAFF8WBMpJeQnTkoEAAzVllkWFObzzD_8ISliTjiWJsOZJBw
 ```
-
-### Protocol 1
-
-Older servers send `X-PT-Signature` instead, over `METHOD\npath\ntime\nbody
-hash`. It doesn't say who the request is for, so whoever receives one can pass
-it on to someone else. New software SHOULD NOT accept it, and SHOULD set
-`min_protocol` to 2. A server that does MUST refuse it from any server known to
-support `sig2`.
 
 ## Joining
 
@@ -186,12 +174,12 @@ the person go; do it for every candidate you don't take. `404 unknown_ticket` or
   "media": { "kind": "photo", "url": "…", "emoji": "…", "name": "…" } }
 ```
 
-`text` (plain, at most 4096 characters) or `media` is required. `ref` names the
+`chat` is required. `text` (plain, at most 4096 characters) or `media` is required. `ref` names the
 message on both servers, `reply_ref` one it answers: up to 80 of
 `A-Z a-z 0-9 _ . : -`. `200` means it has arrived. `409` means there is no such
 chat: end it on your side too. On no answer, `429` or `5xx`, send it again with
 the same `ref` and a new nonce, keeping the order, and give up after a few
-minutes; don't do that with a server without `dedupe`. Text is never a command.
+minutes. Show a message once, however often its `ref` arrives. Text is never a command.
 
 `kind` is `photo`, `video`, `animation`, `sticker`, `voice`, `audio`, `document`
 or `video_note`. Show an unknown one as text. Opening a link reveals the
