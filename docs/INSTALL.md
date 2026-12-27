@@ -195,8 +195,8 @@ curl -s "https://api.telegram.org/bot$BOT_TOKEN/setWebhook" \
 
 ## 9. Federation
 
-Servers connect to each other so people can visit other servers' rooms (and,
-soon, be matched 1-on-1 across servers). Out of the box your server is in the
+Servers connect to each other so people can be matched 1-on-1 and be friends across
+servers, and visit other servers' rooms. Out of the box your server is in the
 **open network**: it introduces itself to puretalk.chat and gets to know the
 servers it knows. Nothing to configure.
 
