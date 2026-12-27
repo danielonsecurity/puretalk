@@ -18,7 +18,7 @@ MEDIA_PUBLIC_URL = "https://<media.example.com>"
 # Shown to people on other servers choosing where to visit (optional).
 # INSTANCE_DESCRIPTION = "A friendly place for ..."
 # Relay (optional, docs/DEPLOY.md): gives servers without an address one under this domain.
-# RELAY_DOMAIN = "net.<example.com>"
+# RELAY_DOMAIN = "<example.com>"
 
 # wrangler kv namespace create KV
 [[kv_namespaces]]
@@ -52,9 +52,9 @@ database_id = "<d1 database id>"
 pattern = "<chat.example.com>/api/*"
 zone_name = "<example.com>"
 
-# Relay (optional): needs a proxied DNS record "*.net" and a certificate for it too.
+# Relay (optional): needs a proxied wildcard DNS record "*" too.
 # [[routes]]
-# pattern = "*.net.<example.com>/api/federation/*"
+# pattern = "*.<example.com>/api/federation/*"
 # zone_name = "<example.com>"
 
 # One hub per web user; holds that user's WebSockets and, while they visit
