@@ -107,19 +107,25 @@ npx wrangler tail                            # live logs
 ## Optional: give other servers an address (relay)
 
 With a relay, people can put a small server on the network without a domain, tunnel or
-open port: it connects to yours and becomes `pt-….example.com`. Only signed federation
+open port: it connects to yours and becomes `pt-….net.example.com`. Only signed federation
 JSON passes through, never a web page. Skip this unless you want to run one.
 
-1. **DNS.** In the dashboard, your domain → *DNS* → *Add record*: type `A`, name `*`,
+Give it a subdomain of its own (`net` here; any name works), so other people's servers
+stay apart from your own addresses. Choose it once: servers are known by their address, so
+changing it later makes every relayed server a new one.
+
+1. **DNS.** In the dashboard, your domain → *DNS* → *Add record*: type `A`, name `*.net`,
    IPv4 `192.0.2.1` (a placeholder: nothing is ever sent there), *Proxied* (orange cloud).
-   Names that have their own record keep working as they are. The free certificate covers
-   one level, so `*.example.com` works and `*.relay.example.com` doesn't.
-2. **`wrangler.toml`.** Uncomment the four relay parts in `wrangler.example.toml` and copy
-   them to yours. `RELAY_DOMAIN` is the domain of the record, without `*.`.
-   The route also catches `/api/federation/` on your other subdomains. If a *separate*
-   PureTalk runs on one of them, give it a route of its own.
-3. **Deploy**, then try it from any computer: `python examples/federation/chat.py --test
-   --join https://chat.example.com`.
+2. **Certificate.** Cloudflare's free certificate covers one level (`x.example.com`), not
+   `x.net.example.com`. *SSL/TLS* → *Edge Certificates* → *Order Advanced Certificate*, with
+   the hostname `*.net.example.com`. This needs the paid Advanced Certificate Manager
+   add-on, on any plan. (Without it: put the relay on a cheap second domain, as
+   `*.example.net`, which the free certificate does cover.)
+3. **`wrangler.toml`.** Uncomment the four relay parts in `wrangler.example.toml` and copy
+   them to yours. `RELAY_DOMAIN` is the name of the record, without `*.`.
+4. **Deploy**, wait until the certificate is *Active*, then try it from any computer:
+   `python examples/federation/chat.py --test --join https://chat.example.com`, and, while it
+   runs, `curl https://pt-….net.example.com/api/federation/v1/server` with the address it shows.
 
 To stop: remove `RELAY_DOMAIN` and deploy. To shut out one server, block it in the admin
 panel; its address stops working too. Limits: 5 new addresses an hour from one network,

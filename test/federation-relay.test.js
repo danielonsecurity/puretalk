@@ -14,7 +14,7 @@ import { keyLabel } from '../src/platform/federation/keyname.js';
 import { signedText } from '../examples/federation/tiny-server.mjs';
 
 const API = '/api/federation/v1';
-let dir, env, app, base, domain;
+let dir, env, app, base, domain, zone; // zone: where the addresses are, not the relay's own
 const open = [];
 
 beforeAll(async () => {
@@ -24,7 +24,8 @@ beforeAll(async () => {
 	domain = `localhost:${app.port}`;
 	base = `http://${domain}`;
 	env.PUBLIC_BASE_URL = base;
-	env.RELAY_DOMAIN = domain;
+	zone = `net.${domain}`;
+	env.RELAY_DOMAIN = zone;
 });
 beforeEach(() => env.DB.prepare('DELETE FROM rate_limits').run());
 afterAll(async () => {
@@ -49,7 +50,7 @@ async function owner({ claims } = {}) {
 	const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 	const key = publicKey.export({ format: 'jwk' }).x;
 	const label = await keyLabel(key);
-	const name = claims || `${label}.${domain}`;
+	const name = claims || `${label}.${zone}`;
 	const headers = (method, path, body = '', { to = domain, nonce = randomUUID() } = {}) => {
 		const time = String(Date.now());
 		const sig = sign(null, Buffer.from(signedText({ from: name, to, method, path: API + path, time, nonce, body })), privateKey).toString('base64url');
@@ -103,7 +104,7 @@ describe('who gets an address', () => {
 		const me = await owner();
 		const thief = await owner({ claims: me.name });
 		expect(await connect(thief.headers('GET', '/relay'))).toMatchObject({ status: 403, error: 'key_mismatch' });
-		const other = await owner({ claims: `app.${domain}` });
+		const other = await owner({ claims: `app.${zone}` });
 		expect(await connect(other.headers('GET', '/relay'))).toMatchObject({ status: 400, error: 'name_mismatch' });
 		expect(await connect(me.headers('GET', '/relay', '', { to: 'other.example' }))).toMatchObject({ error: 'wrong_destination' });
 		expect(await connect({ ...me.headers('GET', '/relay'), 'X-PT-Signature-2': 'AAAA' })).toMatchObject({ error: 'bad_signature' });
@@ -122,7 +123,7 @@ describe('who gets an address', () => {
 		try {
 			expect(await connect((await owner()).headers('GET', '/relay'))).toMatchObject({ status: 404, error: 'no_relay' });
 		} finally {
-			env.RELAY_DOMAIN = domain;
+			env.RELAY_DOMAIN = zone;
 		}
 	});
 
@@ -225,7 +226,7 @@ describe.skipIf(noPython)('a small server at home', () => {
 			return [p, /as (\S+)/.exec(p.log)[1]];
 		};
 		const [p, first] = await name();
-		expect(first).toMatch(new RegExp(`^pt-[a-z2-7]{16}\\.${domain}$`));
+		expect(first).toMatch(new RegExp(`^pt-[a-z2-7]{16}\\.${zone}$`));
 		const { checkConnection } = await import('../src/platform/federation/testchat.js');
 		expect((await checkConnection(env, `http://${first}`)).steps.at(-1)).toMatchObject({ id: 'chat', ok: true });
 		p.proc.kill();

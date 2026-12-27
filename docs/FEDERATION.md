@@ -112,7 +112,7 @@ are never matched with people.
 ## Relay: servers without an address
 
 A server with `RELAY_DOMAIN` set gives small servers an address like
-`pt-k7f3….example.com`, passed on over a WebSocket they open
+`pt-k7f3….net.example.com`, passed on over a WebSocket they open
 (`src/platform/federation/relay.js`; [setting it up](DEPLOY.md)). The name is made from the server's key,
 which every server checks. It's for software that only speaks the protocol, like
 `examples/federation`: a full PureTalk has web pages and files, and needs its own address.
