@@ -483,7 +483,7 @@
     "tgg_bots_switched_off": "⚠️ Bots are switched off for this group: turn them on in the settings first.",
     "btn_tgg_bot_add": "Add {name}",
     "btn_tgg_bot_remove": "Remove {name}",
-    "tgg_err_bot_not_added": "This group is private: one of its admins has to add this bot (/puretalk → This group's bots), or its owner has to be in the group.",
+    "tgg_err_bot_not_added": "One of this group's admins has to switch this bot on first: /puretalk → This group's bots.",
     "hub_rooms_title": "🏠 <b>Rooms</b> · {count} people in rooms now\n<i>Tap a room to jump in.</i>",
     "hub_rooms_title_empty": "🏠 <b>Rooms</b>\n<i>It's quiet right now. Jump into The Lounge and say hi, people get notified when someone's around.</i>",
     "btn_hub_all_rooms": "🔎 All rooms",

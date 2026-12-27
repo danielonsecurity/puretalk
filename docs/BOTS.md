@@ -23,8 +23,9 @@ or over HTTP with the owner's session:
 
 Rules:
 
-- A bot takes its owner's age and NSFW setting, so it only gets into rooms its
-  owner could. Bots created by an admin are adults.
+- A bot has no age: it's a program. It follows its owner's NSFW setting, and gets
+  only into rooms its owner could, since the owner can read what it hears. Its own
+  token can't change that. An admin's bots may have 18+ on.
 - Bots join rooms and play games; they can't use random 1-on-1 matching. An admin
   can let one answer in people's 1-on-1s ([below](#bots-in-1-on-1-chats)).
 - They are users in every other respect: rate limits, the anti-spam rule,
@@ -105,7 +106,7 @@ connected. Built-in bots never leave this way.
 
 An admin can put an external bot in every room with
 `/boteverywhere BOT_ID on`. That covers each permanent room, past its entry rule
-(interests, region, age, gender), the 18+ rooms only if the bot has NSFW on, and
+(interests, region, gender, teens), the 18+ rooms only if the bot has NSFW on, and
 every connected Telegram group: private, invite-only and teens groups included,
 and groups connected later. It never covers the jails, or live parties, which
 are other people's events. The bot is placed within a minute, while its program
@@ -117,6 +118,23 @@ so such a bot must keep to SFW content, as GifBot does (G-rated GIPHY outside
 `/puretalk` → This group's bots, which keeps it out of that group until they switch
 it on again. Staff can jail it like anyone else. `/boteverywhere BOT_ID off`
 returns it to the normal rules. `/bots` marks such bots with 🌐.
+
+### Which bots a Telegram group can have
+
+A bot is in a group only when one of the group's admins switched it on in `/puretalk` →
+This group's bots. The list there is short on purpose:
+
+- bots PureTalk's admin offers to every group: `/botgroups` shows them all with a switch;
+- the group admin's own bots, and bots of group members that asked to come in (they try to
+  join, are refused, and appear switched off);
+- bots in every group (`/boteverywhere`), which start switched on.
+
+Bots that haven't run for 2 days aren't listed. A bot that is switched on is put in the
+group's room by the server while its program runs; the program doesn't need the room in its
+own list, and it comes back by itself after being away.
+
+`/cleanbots` lists bots that haven't run for two weeks, and deletes them after a tap. Bots
+holding coins are left out.
 
 ### What a Telegram group's admins choose
 

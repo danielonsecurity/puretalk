@@ -31,7 +31,7 @@ export async function listBots(env, { fresh = false } = {}) {
 	const bots = new Map();
 	const owners = new Set();
 	try {
-		const { results } = await env.DB.prepare('SELECT user_id, kind, name, owner_id, last_seen, everywhere, private_chats, own_chats, private_triggers FROM bots').all();
+		const { results } = await env.DB.prepare('SELECT user_id, kind, name, owner_id, created_at, last_seen, everywhere, offered, private_chats, own_chats, private_triggers FROM bots').all();
 		for (const r of results || []) {
 			bots.set(String(r.user_id), r);
 			if (r.owner_id) owners.add(String(r.owner_id));
@@ -55,38 +55,56 @@ export async function ownsBots(env, userId) {
 }
 
 /**
- * The age and NSFW setting a member's bot gets from its owner: it can only go
- * where its owner could. Admins' bots (room hosts like Melissa) are adults.
+ * Bots are programs and have no age. Someone reads what a bot hears, though, so it
+ * can only go where its owner could: 18+ rooms need an adult owner with NSFW on
+ * (or an admin), the Teens Lounge a teen one.
  */
 export function botProfileFor(owner) {
-	const age = owner.isAdmin ? Math.max(Number(owner.profile?.age) || 25, 18) : Number(owner.profile?.age) || 18;
-	const adult = age >= 18;
-	return {
-		age: String(Math.max(age, 13)),
-		nsfwEnabled: adult && (owner.isAdmin || !!owner.profile?.nsfwEnabled),
-		ageMin: adult ? 18 : 13,
-	};
+	return { age: null, nsfwEnabled: ownerIsAdult(owner) && (owner.isAdmin || !!owner.profile?.nsfwEnabled) };
+}
+
+const ownerIsAdult = (owner) => !!owner?.isAdmin || !(parseInt(owner?.profile?.age, 10) < 18);
+
+/** Is the person behind this bot an adult? Bots of the server itself count as adults'. */
+export async function hasAdultOwner(env, botId) {
+	const row = await env.DB.prepare('SELECT u.id, u.age, u.is_admin FROM bots b JOIN users u ON u.id = b.owner_id WHERE b.user_id = ?').bind(String(botId)).first();
+	return !row || ownerIsAdult({ isAdmin: !!row.is_admin, profile: { age: row.age } });
+}
+
+/** May this bot have 18+ on? Only as its owner does (botProfileFor); the server's own bots may. */
+export async function botNsfwAllowed(env, botId) {
+	const row = await env.DB.prepare('SELECT u.age, u.is_admin, u.nsfw_enabled FROM bots b JOIN users u ON u.id = b.owner_id WHERE b.user_id = ?').bind(String(botId)).first();
+	return !row || botProfileFor({ isAdmin: !!row.is_admin, profile: { age: row.age, nsfwEnabled: !!row.nsfw_enabled } }).nsfwEnabled;
+}
+
+/** May this bot pass a permanent room's entry rule? Its owner's age counts for the Teens Lounge. */
+export async function botCanAccess(env, lobby, bot) {
+	if (!lobby?.canAccess) return true;
+	if (lobby.id === 'lobby_teens_sfw') return !(await hasAdultOwner(env, bot.id));
+	return !!lobby.canAccess(bot);
 }
 
 /**
- * Keeps a member's bots in step with their profile: turning NSFW on (or off),
- * or correcting their age, applies to their bots too. A bot that may no longer
- * be in a room (18+ with NSFW off, the Teens Lounge for adults) leaves it.
+ * Keeps a member's bots in step with their profile: turning NSFW on or off
+ * applies to their bots too. A bot that may no longer be in a room (18+ with
+ * NSFW off, the Teens Lounge once its owner is an adult) leaves it.
  * Admins' bots keep what they were given. Returns the bots that changed.
  */
 export async function syncBotsWithOwner(env, owner) {
 	if (!owner?.id || owner.isAdmin || !(await ownsBots(env, owner.id))) return [];
 	const p = botProfileFor(owner);
 	const { results } = await env.DB.prepare(
-		`UPDATE users SET age = ?, nsfw_enabled = ?, age_min = ?
-		 WHERE id IN (SELECT user_id FROM bots WHERE owner_id = ?)
-		   AND (age IS NOT ? OR nsfw_enabled IS NOT ? OR age_min IS NOT ?)
-		 RETURNING id`,
+		`UPDATE users SET nsfw_enabled = ? WHERE id IN (SELECT user_id FROM bots WHERE owner_id = ?) AND nsfw_enabled IS NOT ? RETURNING id`,
 	)
-		.bind(p.age, p.nsfwEnabled ? 1 : 0, p.ageMin, String(owner.id), p.age, p.nsfwEnabled ? 1 : 0, p.ageMin)
+		.bind(p.nsfwEnabled ? 1 : 0, String(owner.id), p.nsfwEnabled ? 1 : 0)
 		.all();
-	const changed = (results || []).map((r) => String(r.id));
-	if (!changed.length) return [];
+	const changed = new Set((results || []).map((r) => String(r.id)));
+	// The owner turned 18 (or corrected their age): their bots leave the Teens Lounge.
+	if (ownerIsAdult(owner)) {
+		const { results: teens } = await env.DB.prepare("SELECT rm.user_id FROM room_members rm JOIN bots b ON b.user_id = rm.user_id WHERE rm.room_id = 'lobby_teens_sfw' AND b.owner_id = ? AND b.everywhere = 0").bind(String(owner.id)).all();
+		for (const r of teens || []) changed.add(String(r.user_id));
+	}
+	if (!changed.size) return [];
 
 	const { getUser, getRoom } = await import('../../lib/db.js');
 	const { PERMANENT_LOBBIES } = await import('../../config/lobbies.js');
@@ -98,11 +116,11 @@ export async function syncBotsWithOwner(env, owner) {
 			const lobby = PERMANENT_LOBBIES.find((l) => l.id === roomId);
 			const meta = lobby ? null : await getRoom(env, roomId).catch(() => null);
 			const nsfwRoom = (lobby?.type || meta?.type) === 'nsfw';
-			const allowed = (!nsfwRoom || p.nsfwEnabled) && (!lobby?.canAccess || lobby.canAccess(bot) || (await goesEverywhere(env, botId, roomId)));
+			const allowed = (!nsfwRoom || p.nsfwEnabled) && ((await botCanAccess(env, lobby, bot)) || (await goesEverywhere(env, botId, roomId)));
 			if (!allowed) await botLeave(env, botId, roomId);
 		}
 	}
-	return changed;
+	return [...changed];
 }
 
 export async function getBot(env, userId) {
@@ -115,7 +133,7 @@ export async function createBot(env, { name, kind = 'external', ownerId = null, 
 	const user = freshUser();
 	user.id = userId;
 	user.account_status = 'registered';
-	Object.assign(user.profile, { nickname: name, setupCompleted: true, age: '25', ...profile });
+	Object.assign(user.profile, { nickname: name, setupCompleted: true, ...profile, age: null });
 	await saveUser(env, userId, user);
 	await env.DB.prepare("UPDATE users SET account_status = 'registered' WHERE id = ?").bind(userId).run();
 	await env.DB.prepare('INSERT INTO bots (user_id, kind, name, owner_id, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -135,8 +153,8 @@ export async function botsOf(env, ownerId) {
 }
 
 /**
- * Any verified user can create a few bots. A bot gets its owner's age and NSFW
- * setting, so it can only go where its owner could.
+ * Any verified user can create a few bots. A bot gets its owner's NSFW setting
+ * and goes only where its owner could.
  * @returns {{ ok: true, userId, token } | { ok: false, error }}
  */
 export async function createUserBot(env, owner, rawName) {
@@ -151,7 +169,7 @@ export async function createUserBot(env, owner, rawName) {
 	const limit = owner.isAdmin ? 50 : Number(env.BOTS_PER_USER) || MAX_BOTS_PER_USER;
 	if ((await botsOf(env, owner.id)).length >= limit) return { ok: false, error: 'limit_reached' };
 
-	// Admin bots (e.g. a room host like Melissa) are adults; others mirror their owner (and keep doing so: syncBotsWithOwner).
+	// Follows its owner from here on: syncBotsWithOwner.
 	const { userId, token } = await createBot(env, {
 		name,
 		ownerId: owner.id,
@@ -177,6 +195,8 @@ export async function deleteBot(env, actor, botId) {
 	await env.DB.prepare('DELETE FROM room_members WHERE user_id = ?').bind(String(botId)).run(); // all its rooms
 	await env.DB.prepare('DELETE FROM bot_private_chats WHERE bot_id = ?').bind(String(botId)).run();
 	await env.DB.prepare('DELETE FROM user_bots_off WHERE bot_id = ?').bind(String(botId)).run();
+	await env.DB.prepare('DELETE FROM tg_group_bots WHERE bot_id = ?').bind(String(botId)).run();
+	await env.DB.prepare('DELETE FROM tg_group_bans WHERE user_id = ?').bind(String(botId)).run();
 	await env.DB.prepare("UPDATE users SET state = 'deactivated', group_id = NULL, partner_id = NULL WHERE id = ?").bind(String(botId)).run();
 	cache.at = 0;
 	return { ok: true };
@@ -197,6 +217,79 @@ export async function setBotEverywhere(env, actor, botId, on) {
 	const rooms = await import('./rooms.js');
 	const changed = on ? await rooms.placeEverywhereBots(env, { botId: String(botId) }) : await rooms.withdrawFromEverywhere(env, String(botId));
 	return { ok: true, name: bot.name, changed };
+}
+
+/** Admins only: offers a bot to every Telegram group's admins, or stops offering it. Groups that have it keep it. */
+export async function setBotOffered(env, actor, botId, on) {
+	if (!actor?.isAdmin) return { ok: false, error: 'not_owner' };
+	const bot = (await listBots(env, { fresh: true })).get(String(botId));
+	if (bot?.kind !== 'external') return { ok: false, error: 'not_found' };
+	await env.DB.prepare('UPDATE bots SET offered = ? WHERE user_id = ?').bind(on ? 1 : 0, String(botId)).run();
+	cache.at = 0;
+	return { ok: true, name: bot.name };
+}
+
+/** Did this bot's program run lately (or was the bot only just made)? */
+export async function inUse(bot, now = Date.now()) {
+	const { BOT_INACTIVITY_KICK_MS } = await import('../../config/constants.js');
+	return bot.kind !== 'external' || (Number(bot.last_seen) || Number(bot.created_at) || 0) > now - BOT_INACTIVITY_KICK_MS;
+}
+
+/** Admins' screen: which bots a Telegram group's admins can pick from. */
+export async function offeredScreen(env) {
+	const { esc } = await import('../../lib/utils.js');
+	const all = [...(await listBots(env, { fresh: true })).values()].filter((b) => b.kind === 'external');
+	const using = await Promise.all(all.map((b) => inUse(b)));
+	const list = all.filter((b, i) => b.offered || using[i]).sort((a, b) => a.name.localeCompare(b.name));
+	const icon = (b) => (b.everywhere ? '🌐' : b.offered ? '✅' : '▫️');
+	const txt =
+		`👥 <b>Bots for Telegram groups</b>\n\n${list.map((b) => `${icon(b)} <b>${esc(b.name)}</b>`).join('\n') || '<i>No bots are running.</i>'}\n\n` +
+		`✅ every group's admins can switch it on · ▫️ only its owner can · 🌐 already in every group (/boteverywhere)\n<i>Bots that haven't run for 2 days aren't shown to groups. /cleanbots removes the abandoned ones.</i>`;
+	return { txt, buttons: list.filter((b) => !b.everywhere).slice(0, 40).map((b) => [{ text: `${icon(b)} ${b.name}`, callback_data: `botoffer_${b.user_id}` }]) };
+}
+
+export const ABANDONED_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** Bots whose program hasn't run for two weeks, or never did. One that holds coins isn't among them. */
+export async function abandonedBots(env, { ownerId = null, now = Date.now() } = {}) {
+	const { results } = await env.DB.prepare(
+		`SELECT b.user_id, b.name, b.owner_id, b.last_seen FROM bots b JOIN users u ON u.id = b.user_id
+		 WHERE b.kind = 'external' AND COALESCE(b.last_seen, b.created_at) < ? AND COALESCE(u.coins, 0) = 0 AND (? IS NULL OR b.owner_id = ?)
+		 ORDER BY b.name`,
+	)
+		.bind(now - ABANDONED_MS, ownerId, ownerId)
+		.all();
+	return results || [];
+}
+
+/** Admins' screen before removing them. Nothing goes without a tap. */
+export async function cleanupScreen(env, admin) {
+	const { esc } = await import('../../lib/utils.js');
+	const list = await abandonedBots(env);
+	const mine = list.filter((b) => String(b.owner_id) === String(admin.id));
+	if (!list.length) return { txt: '🧹 No abandoned bots.', buttons: [] };
+	const lines = list.map((b) => `• <b>${esc(b.name)}</b>${mine.includes(b) ? '' : ' (a member’s)'} · ${b.last_seen ? `last ran ${new Date(Number(b.last_seen)).toISOString().slice(0, 10)}` : 'never ran'}`);
+	const buttons = [];
+	if (mine.length) buttons.push([{ text: `🗑 Delete mine (${mine.length})`, callback_data: 'botclean_mine' }]);
+	if (list.length > mine.length) buttons.push([{ text: `🗑 Delete all ${list.length}`, callback_data: 'botclean_all' }]);
+	return { txt: `🧹 <b>Bots that haven't run for 2 weeks</b>\n\n${lines.join('\n')}\n\nDeleting ends their tokens. It can't be undone.`, buttons };
+}
+
+/** Admin buttons: botoffer_<id>, botclean_mine, botclean_all. Returns the screen to show, or null. */
+export async function handleBotAdmin(env, user, data) {
+	if (!user?.isAdmin) return null;
+	if (data.startsWith('botoffer_')) {
+		const id = data.slice(9);
+		const bot = (await listBots(env, { fresh: true })).get(id);
+		if (bot) await setBotOffered(env, user, id, !bot.offered);
+		return offeredScreen(env);
+	}
+	if (data === 'botclean_mine' || data === 'botclean_all') {
+		const list = await abandonedBots(env, { ownerId: data === 'botclean_mine' ? String(user.id) : null });
+		for (const b of list) await deleteBot(env, user, b.user_id);
+		return { txt: `🧹 Deleted ${list.length} bot${list.length === 1 ? '' : 's'}.`, buttons: [] };
+	}
+	return null;
 }
 
 /** Is `actor` allowed to manage `botId`? */

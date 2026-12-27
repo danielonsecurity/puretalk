@@ -54,7 +54,7 @@ async function wantedRooms() {
 
 export default {
 	name: 'WelcomeBot',
-	profile: { age: '25', gender: 'a', nsfwEnabled: true, ageMin: 18, bio: '🤖 Says hi to everyone who joins a lobby.' },
+	profile: { gender: 'a', nsfwEnabled: true, bio: '🤖 Says hi to everyone who joins a lobby.' },
 
 	enabled(env) {
 		return env.WELCOME_BOT !== 'off' && instanceSettings().welcomeBot !== false;

@@ -284,7 +284,51 @@ describe('a bot in every group (/boteverywhere)', () => {
 	});
 });
 
+const buttons = () => h.telegram.to(GROUP, 'editMessageText').at(-1).body.reply_markup.inline_keyboard.flat().map((b) => b.text);
+
 describe('what a group’s admins switch', () => {
+	it('sees only bots in use: offered by PureTalk’s admin, or their own; and a chosen one comes back when it runs again', async () => {
+		await connected();
+		const bots = await import('../src/platform/bots/index.js');
+		const { botJoin, botLeave, placeGroupBots } = await import('../src/platform/bots/rooms.js');
+		const mine = (await h.db.prepare("SELECT id FROM identities WHERE telegram_id = '7001'").first()).id;
+		const other = await h.webUser({ age: 40 });
+		const make = async (name, ownerId, seen = Date.now()) => {
+			const { userId } = await bots.createBot(h.env, { name, ownerId });
+			await h.db.prepare('UPDATE bots SET last_seen = ?, created_at = 1 WHERE user_id = ?').bind(seen, userId).run();
+			return userId;
+		};
+		const chess = await make('Chess', other.id);
+		await make('Hidden', other.id);
+		await make('MyBot', mine);
+		await make('MyDeadBot', mine, null);
+		const gone = await make('GoneGame', other.id, Date.now() - 3 * 86400000);
+		const admin = { id: 'a', isAdmin: true };
+		expect((await bots.setBotOffered(h.env, { id: 'x' }, chess, true)).ok).toBe(false);
+		await bots.handleBotAdmin(h.env, admin, `botoffer_${chess}`);
+		await bots.setBotOffered(h.env, admin, gone, true);
+
+		await press(7001, 'tgg_botsmenu');
+		expect(buttons().filter((b) => /Chess|Hidden|MyBot|MyDead|Gone/.test(b))).toEqual(['🚫 Chess', '➕ Add MyBot']);
+
+		// Offered isn't in: nobody hears it until an admin here switches it on.
+		const seated = async () => !!(await h.db.prepare('SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?').bind(ROOM, chess).first());
+		expect((await botJoin(h.env, chess, ROOM)).ok).toBe(false);
+		await placeGroupBots(h.env);
+		expect(await seated()).toBe(false);
+		await press(7001, `tgg_badd_${chess}`);
+		expect(await seated()).toBe(true);
+
+		// Taken out for being away, it returns once its program runs, without asking for the room.
+		await botLeave(h.env, chess, ROOM);
+		await h.db.prepare('UPDATE bots SET last_seen = 1 WHERE user_id = ?').bind(chess).run();
+		await placeGroupBots(h.env);
+		expect(await seated()).toBe(false);
+		await h.db.prepare('UPDATE bots SET last_seen = ? WHERE user_id = ?').bind(Date.now(), chess).run();
+		await placeGroupBots(h.env);
+		expect(await seated()).toBe(true);
+	});
+
 	it('conversation prompts: on by default, off when an admin says so', async () => {
 		await connected();
 		await botIn('global_sfw_lounge');
@@ -310,7 +354,12 @@ describe('what a group’s admins switch', () => {
 		const { botJoin } = await import('../src/platform/bots/rooms.js');
 		const owner = await h.telegramUser(7055, { nickname: 'Olga' }); // a member of the group with a bot
 		const { userId } = await createBot(h.env, { name: 'OlgaBot', ownerId: owner.id });
-		expect((await botJoin(h.env, userId, ROOM)).ok).toBe(true);
+		// It can't walk in, but the group's admins now see it, switched off.
+		expect((await botJoin(h.env, userId, ROOM)).ok).toBe(false);
+		await press(7001, 'tgg_botsmenu');
+		expect(buttons()).toContain('🚫 OlgaBot');
+		await press(7001, `tgg_badd_${userId}`);
+		expect((await botJoin(h.env, userId, ROOM)).already).toBe(true);
 		await press(7001, `tgg_brm_${userId}`);
 		expect((await botJoin(h.env, userId, ROOM)).ok).toBe(false);
 		await press(7001, `tgg_badd_${userId}`);

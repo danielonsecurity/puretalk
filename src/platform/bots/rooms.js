@@ -10,7 +10,7 @@
 //   action bot_leave_<room id>   leave that room only
 
 import { getUser, saveUser, getRoom, saveRoom, getRoomRoster, joinRoom, leaveRoom } from '../../lib/db.js';
-import { getBot } from './index.js';
+import { botCanAccess, getBot } from './index.js';
 
 export async function isBot(env, userId) {
 	return !!(await getBot(env, userId));
@@ -55,7 +55,7 @@ export async function botJoin(env, botId, roomId, { home = false } = {}) {
 	const lobby = PERMANENT_LOBBIES.find((l) => l.id === roomId);
 	let meta = await getRoom(env, roomId);
 	if (lobby) {
-		if (lobby.canAccess && !lobby.canAccess(user) && !(await goesEverywhere(env, botId, roomId))) return { ok: false, error: 'no_access' };
+		if (!(await botCanAccess(env, lobby, user)) && !(await goesEverywhere(env, botId, roomId))) return { ok: false, error: 'no_access' };
 		if (!meta) {
 			meta = { topic: lobby.name_key, type: lobby.type, isLobby: true, createdAt: Date.now(), lastActivityTs: Date.now() };
 			await saveRoom(env, roomId, meta);
@@ -95,7 +95,7 @@ export async function botJoin(env, botId, roomId, { home = false } = {}) {
 /** The jails are never "every room": a bot goes there only when jailed. */
 export const JAIL_ROOMS = new Set(['sfw_jail', 'nsfw_jail']);
 
-/** May this bot enter `roomId` past its entry rule (interests, region, age, gender)? */
+/** May this bot enter `roomId` past its entry rule (interests, region, gender, teens)? */
 export async function goesEverywhere(env, botId, roomId) {
 	if (JAIL_ROOMS.has(roomId)) return false;
 	return !!(await getBot(env, botId))?.everywhere;
@@ -142,6 +142,27 @@ export async function placeEverywhereBots(env, { botId = null, now = Date.now() 
 }
 
 /**
+ * Cron: a bot a group's admins switched on is in that group's room while its program runs,
+ * whatever rooms the program itself asks for. So one that was away comes back by itself.
+ */
+export async function placeGroupBots(env, now = Date.now()) {
+	const { BEAT_WRITE_MS } = await import('./index.js');
+	const { results } = await env.DB.prepare(
+		`SELECT gb.bot_id, gb.room_id FROM tg_group_bots gb
+		 JOIN bots b ON b.user_id = gb.bot_id AND b.kind = 'external' AND b.last_seen > ?
+		 JOIN tg_groups g ON g.room_id = gb.room_id AND g.status = 'active' AND g.bots_allowed = 1
+		 WHERE NOT EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id = gb.room_id AND rm.user_id = gb.bot_id)
+		   AND NOT EXISTS (SELECT 1 FROM tg_group_bans x WHERE x.room_id = gb.room_id AND x.user_id = gb.bot_id)
+		 LIMIT 50`,
+	)
+		.bind(now - 3 * BEAT_WRITE_MS)
+		.all();
+	let joined = 0;
+	for (const r of results || []) if ((await botJoin(env, r.bot_id, r.room_id).catch(() => null))?.ok) joined++;
+	return joined;
+}
+
+/**
  * A bot no longer in every room leaves the rooms whose rules don't let it in (the ones it
  * was only in because of that); it stays where it is allowed anyway.
  */
@@ -151,7 +172,7 @@ export async function withdrawFromEverywhere(env, botId) {
 	let left = 0;
 	for (const roomId of await botRooms(env, botId)) {
 		const lobby = PERMANENT_LOBBIES.find((l) => l.id === roomId);
-		if (lobby?.canAccess && user && !lobby.canAccess(user) && !JAIL_ROOMS.has(roomId)) {
+		if (user && !JAIL_ROOMS.has(roomId) && !(await botCanAccess(env, lobby, user))) {
 			await botLeave(env, botId, roomId);
 			left++;
 		}

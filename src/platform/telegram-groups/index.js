@@ -378,7 +378,7 @@ export async function connect(env, chat, byUser) {
 	let seatId = g?.seat_id;
 	if (!seatId) {
 		const { createBot } = await import('../bots/index.js');
-		({ userId: seatId } = await createBot(env, { name: title.slice(0, 32), kind: 'tg_group', profile: { age: '25', gender: 'a', bio: 'A Telegram group' } }));
+		({ userId: seatId } = await createBot(env, { name: title.slice(0, 32), kind: 'tg_group', profile: { gender: 'a', bio: 'A Telegram group' } }));
 		await env.DB.prepare('INSERT OR REPLACE INTO identities (id, telegram_id, created_at) VALUES (?, ?, ?)').bind(seatId, chatId, now).run();
 	}
 	// Deliveries to the seat now go to the group chat (the recipient cache may hold the old answer).
@@ -515,50 +515,62 @@ export async function checkJoin(env, user, roomId, { viaLink = false } = {}) {
 }
 
 /**
- * May this bot join the group's room? Bots on, not banned, an age that fits; and in a
- * private room only if a group admin added it or its owner is in the Telegram group.
+ * May this bot be in the group's room? Only if an admin there switched it on, or PureTalk's
+ * admin put it in every group (/boteverywhere). A bot belonging to a member of the group
+ * that asks to come in is noted as switched off, so the admins see it in their list.
  */
 async function checkBotJoin(env, g, bot, lang) {
 	if (!g.bots_allowed) return { ok: false, message: t(lang, 'tgg_err_no_bots') };
-	// An admin put this bot in every group (/boteverywhere): any audience and visibility. Teens
-	// rooms are SFW rooms, where the server refuses 18+ media (platform/web/inbound.js).
-	if ((await (await import('../bots/index.js')).getBot(env, bot.id))?.everywhere) return { ok: true, group: g };
-	const adult = adultOf(bot) !== false;
-	if ((g.audience === 'teens') === adult) return { ok: false, message: t(lang, g.audience === 'teens' ? 'tgg_err_audience_teens' : 'tgg_err_audience_adults') };
-	if (g.visibility !== 'private') return { ok: true, group: g };
+	const bots = await import('../bots/index.js');
+	const row = await bots.getBot(env, bot.id);
+	// Any audience: teens rooms are SFW rooms, where the server refuses 18+ media (platform/web/inbound.js).
+	if (row?.everywhere) return { ok: true, group: g };
+	// Its owner reads what it hears: a teen's bot stays out of adult groups, an adult's out of
+	// teens groups, unless PureTalk's admin offers the bot to every group.
+	const adult = await bots.hasAdultOwner(env, bot.id);
+	if ((g.audience === 'teens') === adult && !row?.offered) return { ok: false, message: t(lang, g.audience === 'teens' ? 'tgg_err_audience_teens' : 'tgg_err_audience_adults') };
 	if (await env.DB.prepare('SELECT 1 FROM tg_group_bots WHERE room_id = ? AND bot_id = ?').bind(g.room_id, bot.id).first()) return { ok: true, group: g };
 	const owner = await env.DB.prepare('SELECT i.telegram_id FROM bots b JOIN identities i ON i.id = b.owner_id WHERE b.user_id = ?').bind(bot.id).first();
 	if (owner?.telegram_id) {
 		const res = await callTelegram('getChatMember', { chat_id: g.chat_id, user_id: Number(owner.telegram_id) }, env.BOT_TOKEN, env).catch(() => null);
-		if (['creator', 'administrator', 'member', 'restricted'].includes(res?.result?.status)) return { ok: true, group: g };
+		if (['creator', 'administrator', 'member', 'restricted'].includes(res?.result?.status)) {
+			await env.DB.prepare('INSERT OR IGNORE INTO tg_group_bans (room_id, user_id, created_at) VALUES (?, ?, ?)').bind(g.room_id, bot.id, Date.now()).run();
+		}
 	}
 	return { ok: false, message: t(lang, 'tgg_err_bot_not_added') };
 }
 
-/** A group admin may switch on: their own bots, bots offered to every group, and ones this group switched off. */
+/** A group admin may switch on: their own bots, bots offered to every group, and ones this group's list already has. */
 async function canSwitchOn(env, g, admin, botId) {
 	return !!(await env.DB.prepare(
-		`SELECT 1 FROM bots b WHERE b.user_id = ? AND b.kind != 'tg_group' AND (b.owner_id = ? OR b.everywhere = 1
+		`SELECT 1 FROM bots b WHERE b.user_id = ? AND b.kind = 'external' AND (b.owner_id = ? OR b.everywhere = 1 OR b.offered = 1
 		   OR EXISTS (SELECT 1 FROM tg_group_bans x WHERE x.room_id = ? AND x.user_id = b.user_id))`,
 	)
 		.bind(botId, admin.id, g.room_id)
 		.first());
 }
 
-/** A group's bots with a switch each: on (in its room), off (switched off, or offered to every group), and the admin's own. */
+/**
+ * A group's bots with a switch each: the ones in its room, then the ones it can have: offered
+ * by PureTalk's admin, the group admin's own, and ones switched off here. Those only while they
+ * are in use: a program nobody runs any more isn't worth a line.
+ */
 async function botsScreen(env, g, admin, lang) {
+	const { inUse } = await import('../bots/index.js');
 	const { results } = await env.DB.prepare(
-		`SELECT b.user_id, b.name,
+		`SELECT b.user_id, b.name, b.kind, b.last_seen, b.created_at,
 		   EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id = ? AND rm.user_id = b.user_id) AS is_on,
-		   (b.everywhere = 1 OR EXISTS (SELECT 1 FROM tg_group_bans x WHERE x.room_id = ? AND x.user_id = b.user_id)) AS known,
+		   (b.everywhere = 1 OR b.offered = 1 OR EXISTS (SELECT 1 FROM tg_group_bans x WHERE x.room_id = ? AND x.user_id = b.user_id)) AS known,
 		   (b.owner_id = ?) AS mine
 		 FROM bots b WHERE b.kind != 'tg_group' ORDER BY b.name`,
 	)
 		.bind(g.room_id, g.room_id, admin.id)
 		.all();
 	const on = (results || []).filter((b) => b.is_on);
-	const off = (results || []).filter((b) => !b.is_on && b.known);
-	const addable = (results || []).filter((b) => !b.is_on && !b.known && b.mine);
+	const rest = [];
+	for (const b of results || []) if (!b.is_on && b.kind === 'external' && (b.known || b.mine) && (await inUse(b))) rest.push(b);
+	const off = rest.filter((b) => b.known);
+	const addable = rest.filter((b) => !b.known);
 	let txt = t(lang, 'tgg_bots_title', { title: esc(g.title || '') });
 	const lines = [...on.map((b) => `✅ <b>${esc(b.name)}</b>`), ...off.map((b) => `🚫 <b>${esc(b.name)}</b>`)];
 	txt += `\n\n${lines.length ? `${lines.join('\n')}\n\n${t(lang, 'tgg_bots_switch_hint')}` : t(lang, 'tgg_bots_none')}`;

@@ -62,7 +62,7 @@ describe('creating bots', () => {
 		expect(guest.lastBot().text).toMatch(/Verify your account/);
 	});
 
-	it('gives a bot its owner’s age and NSFW setting', async () => {
+	it('gives a bot its owner’s NSFW setting and no age, whatever its program asks for', async () => {
 		const { createUserBot } = await import('../src/platform/bots/index.js');
 		const { getUser } = await import('../src/core/user.js');
 		const teen = await h.webUser({ age: 16 });
@@ -71,6 +71,19 @@ describe('creating bots', () => {
 		const b = await createUserBot(h.env, await getUser(h.env, adult.id), 'AdultBot');
 		expect((await getUser(h.env, a.userId)).profile.nsfwEnabled).toBeFalsy();
 		expect((await getUser(h.env, b.userId)).profile.nsfwEnabled).toBe(true);
+
+		for (const bot of [a, b]) expect((await getUser(h.env, bot.userId)).profile.age ?? null).toBe(null);
+
+		// With its token it can't give itself an age or 18+ either.
+		const { handleApiRequest } = await import('../src/handlers/api/auth.js');
+		const headers = { Authorization: `Bearer ${a.token}`, 'Content-Type': 'application/json' };
+		await handleApiRequest(new Request('https://puretalk.test/api/profile/update', { method: 'POST', headers, body: JSON.stringify({ age: 40, nsfwEnabled: true }) }), h.env, h.ctx);
+		expect(await h.db.prepare('SELECT age, nsfw_enabled FROM users WHERE id = ?').bind(a.userId).first()).toEqual({ age: null, nsfw_enabled: 0 });
+
+		// Someone reads what a bot hears: only a teen's bot gets into the Teens Lounge.
+		const { botJoin } = await import('../src/platform/bots/rooms.js');
+		expect((await botJoin(h.env, a.userId, 'lobby_teens_sfw')).ok).toBe(true);
+		expect(await botJoin(h.env, b.userId, 'lobby_teens_sfw')).toMatchObject({ error: 'no_access' });
 
 		// The teen's bot can't get into the NSFW Den.
 		const teenBot = await connectBot(a.userId);
@@ -314,6 +327,32 @@ describe('running bots', () => {
 		const after = new Set(await botRooms(h.env, userId));
 		expect(after.has('lobby_casino_sfw') && after.has('global_nsfw_den')).toBe(true);
 		expect(after.has('lobby_tech_sfw') || after.has('lobby_teens_sfw')).toBe(false);
+	});
+
+	it('/cleanbots shows abandoned bots and deletes them only on a tap, never one with coins', async () => {
+		const { createBot } = await import('../src/platform/bots/index.js');
+		await h.telegramUser(1);
+		const member = await h.webUser({ age: 30 });
+		const make = async (name, ownerId, days, coins = 0) => {
+			const { userId } = await createBot(h.env, { name, ownerId });
+			await h.db.prepare('UPDATE bots SET created_at = ? WHERE user_id = ?').bind(Date.now() - days * 86400000, userId).run();
+			await h.db.prepare('UPDATE users SET coins = ? WHERE id = ?').bind(coins, userId).run();
+			return userId;
+		};
+		const adminId = (await h.db.prepare("SELECT id FROM identities WHERE telegram_id = '1'").first()).id;
+		const [old, theirs, rich, fresh] = [await make('OldOne', adminId, 20), await make('Theirs', member.id, 20), await make('Rich', adminId, 20, 5), await make('Fresh', adminId, 3)];
+		const { handleBotAdmin, cleanupScreen } = await import('../src/platform/bots/index.js');
+		const left = async () => (await Promise.all([old, theirs, rich, fresh].map((id) => h.db.prepare('SELECT 1 FROM bots WHERE user_id = ?').bind(id).first()))).map(Boolean);
+		const screen = await cleanupScreen(h.env, { id: adminId });
+		expect(screen.txt).toMatch(/OldOne/);
+		expect(screen.txt).toMatch(/Theirs.*member/);
+		expect(screen.txt).not.toMatch(/Rich|Fresh/);
+		expect(await handleBotAdmin(h.env, { id: member.id }, 'botclean_all')).toBe(null);
+		expect(await left()).toEqual([true, true, true, true]);
+		await handleBotAdmin(h.env, { id: adminId, isAdmin: true }, 'botclean_mine');
+		expect(await left()).toEqual([false, true, true, true]);
+		await handleBotAdmin(h.env, { id: adminId, isAdmin: true }, 'botclean_all');
+		expect(await left()).toEqual([false, false, true, true]);
 	});
 
 	it('confirms each message a bot sends, and ignores one resent after a reconnect (no repeat, no spam ban)', async () => {

@@ -352,6 +352,13 @@ export async function handleCommands(msg, user, env, ctx) {
 		);
 	}
 
+	// Admins: which bots every Telegram group can switch on, and removing abandoned ones.
+	if ((cmd === '/botgroups' || cmd === '/cleanbots') && user.isAdmin) {
+		const bots = await import('../platform/bots/index.js');
+		const { txt, buttons } = await (cmd === '/botgroups' ? bots.offeredScreen(env) : bots.cleanupScreen(env, user));
+		return sendMessageHTML(chatId, txt, token, { reply_markup: { inline_keyboard: buttons } });
+	}
+
 	// Admins: a bot that answers in 1-on-1s (platform/bots/private.js).
 	if (cmd === '/botprivate' && user.isAdmin) {
 		const [botId, mode = 'on'] = parts.slice(1);
@@ -411,7 +418,7 @@ export async function handleCommands(msg, user, env, ctx) {
 		const lines = await Promise.all(
 			list.map(async (b) => {
 				const status = bots.botStatus(lang, b, now, t);
-				return `• <b>${esc(b.name)}</b> <code>${b.user_id}</code>${b.kind !== 'external' ? ` (${b.kind})` : ''}${b.everywhere ? ' 🌐' : ''}${b.private_chats ? ' 🔒' : ''} · ${await balanceOf(env, b.user_id)} 🪙${status ? ` · ${status}` : ''}`;
+				return `• <b>${esc(b.name)}</b> <code>${b.user_id}</code>${b.kind !== 'external' ? ` (${b.kind})` : ''}${b.everywhere ? ' 🌐' : b.offered ? ' 👥' : ''}${b.private_chats ? ' 🔒' : ''} · ${await balanceOf(env, b.user_id)} 🪙${status ? ` · ${status}` : ''}`;
 			}),
 		);
 		if (cmd === '/mybots' && lines.length) lines.push('', '🪙 Fund a bot with <code>/botfund BOT_ID AMOUNT</code>, take coins back with <code>/botwithdraw BOT_ID AMOUNT</code>. Bots can charge and pay people, never make coins.', '🔒 Let your bots answer in your own 1-on-1s: /chatbots');

@@ -185,6 +185,12 @@ export async function saveUser(env, userId, user) {
 		}
 
 		const p = user.profile || {};
+		// A bot has no age, and 18+ only as far as its owner does, whatever its program asks for.
+		const { getBot, botNsfwAllowed } = await import('../../platform/bots/index.js');
+		if (await getBot(env, uuid)) {
+			p.age = null;
+			if (p.nsfwEnabled && !(await botNsfwAllowed(env, uuid))) p.nsfwEnabled = false;
+		}
 		const w = user.wallet || {};
 		const s = user.stats || {};
 		const st = user.streak || {};
@@ -299,7 +305,7 @@ export async function saveUser(env, userId, user) {
 		await upsert(env.DB, 'users', 'id', flatUser);
 		await env.DB.batch(batchQueries);
 
-		// A member's bots follow their age and NSFW setting (cheap no-op for everyone else).
+		// A member's bots follow their NSFW setting and age (cheap no-op for everyone else).
 		const bots = await import('../../platform/bots/index.js');
 		if (await bots.ownsBots(env, uuid)) {
 			await bots.syncBotsWithOwner(env, { ...user, id: uuid }).catch((e) => console.error('[BOT-SYNC-FAIL]', e));

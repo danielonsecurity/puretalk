@@ -73,6 +73,15 @@ async function handleCallbackInner(cb, env, ctx) {
 			return answerCallback(cb.id, token, done || '❌ Admins only.', true);
 		}
 
+		// Admins: which bots Telegram groups can have, and clearing out abandoned ones.
+		if (data.startsWith('botoffer_') || data.startsWith('botclean_')) {
+			const screen = await (await import('../platform/bots/index.js')).handleBotAdmin(env, user, data);
+			await answerCallback(cb.id, token, screen ? '' : '❌ Admins only.', !screen);
+			if (!screen) return;
+			const { sendMenuOrEdit } = await import('../lib/telegram.js');
+			return sendMenuOrEdit(chatId, screen.txt, screen.buttons, token, msgId, 'HTML');
+		}
+
 		const { noteActiveTransport } = await import('../platform/recipients.js');
 		await noteActiveTransport(env, user, cb._transport || 'telegram').catch(() => {});
 

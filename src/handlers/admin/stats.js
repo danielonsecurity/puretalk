@@ -1271,7 +1271,7 @@ export async function handleStatsAdmin(cmd, args, chatId, env, token) {
 					SUM(CASE WHEN nsfw_enabled = 1 AND age != '?' AND age IS NOT NULL THEN CAST(age AS INTEGER) ELSE 0 END) as nsfw_sum,
 					SUM(CASE WHEN nsfw_enabled = 1 AND age != '?' AND age IS NOT NULL THEN 1 ELSE 0 END) as nsfw_count
 				 FROM users
-				 WHERE id != ? AND state != 'deactivated' AND last_action_ts > ?`,
+				 WHERE id != ? AND state != 'deactivated' AND last_action_ts > ? AND id NOT IN (SELECT user_id FROM bots)`,
 			)
 				.bind(totalUsersRow ? '0' : '0', cutoff) // Binds standard dummy and cutoff values
 				.first();
