@@ -21,6 +21,7 @@ import { WebSocketServer } from 'ws';
 
 import { D1Sqlite } from './d1-sqlite.js';
 import { createFsBucket } from './bucket.js';
+import { SOCKET_PROTOCOL, socketToken } from '../../lib/socket-token.js';
 import { migrate } from './migrate.js';
 import { setRealtimeDriver, createMemoryHub } from '../realtime.js';
 
@@ -289,7 +290,7 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 	const relay = createMemoryRelay();
 	setRelayDriver(relay);
 	const relayWss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
-	setFederationLinkDriver((url) => new WebSocketClient(url));
+	setFederationLinkDriver((url, token) => new WebSocketClient(url, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined));
 
 	// A Telegram bot connected in the setup wizard comes from the database (webhook mode).
 	await (await import('../../config/instance.js')).ensureInstanceSettings(env, { force: true });
@@ -321,7 +322,7 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 	});
 
 	// Web client sockets: same protocol as the Cloudflare UserHub.
-	const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+	const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, handleProtocols: (offered) => (offered.has(SOCKET_PROTOCOL) ? SOCKET_PROTOCOL : false) });
 	const goneTimers = new Map();
 
 	server.on('upgrade', async (req, socket, head) => {
@@ -351,7 +352,7 @@ export async function startServer({ env, port = Number(process.env.PORT || 8787)
 			});
 		}
 		if (url.pathname !== '/api/ws') return socket.destroy();
-		const userId = await sessionUserId(env, url.searchParams.get('token')).catch(() => null);
+		const userId = await sessionUserId(env, socketToken(req.headers['sec-websocket-protocol'], req.headers.authorization, url)).catch(() => null);
 		if (!userId) {
 			socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
 			return socket.destroy();

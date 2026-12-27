@@ -88,7 +88,7 @@ let h;
 beforeEach(async () => {
 	h = await createHarness({ FEDERATION_HOSTS: host.url, FEDERATION_SEEDS: '', PUBLIC_BASE_URL: 'http://home.test' });
 	const { setFederationLinkDriver } = await import('../src/platform/federation/home.js');
-	setFederationLinkDriver((url) => new WebSocket(url));
+	setFederationLinkDriver((url, token) => new WebSocket(url, { headers: { Authorization: `Bearer ${token}` } }));
 	// What the cron does: introduce ourselves to the configured hosts.
 	const { federationMaintenance } = await import('../src/platform/federation/peers.js');
 	await federationMaintenance(h.env, { force: true });

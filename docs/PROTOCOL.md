@@ -270,7 +270,7 @@ Following a list is the admin's choice, and their own decisions come first.
 
 A server MAY let people from others use it as themselves: `POST /visit { user }`
 answers `{ host, user_id, token }`, and `POST /leave { remote_user_id }` ends it.
-The home server then connects to `wss://<host>/api/ws?token=…` and speaks the
+The home server then connects to `wss://<host>/api/ws` with `Authorization: Bearer <token>` and speaks the
 same frames as PureTalk's web app (docs/ARCHITECTURE.md). This part follows
 PureTalk's own interface and isn't needed to be on the network; answer `404`.
 

@@ -8,6 +8,7 @@
 // The Worker authenticates the session before forwarding /connect here; this
 // object is never reachable directly from the internet.
 
+import { SOCKET_PROTOCOL, offersPureTalk } from '../lib/socket-token.js';
 import { handleWebFrame, buildWebState } from '../platform/web/inbound.js';
 
 const DISCONNECT_GRACE_MS = 15000;
@@ -17,7 +18,7 @@ const FED_CHECK_MS = 50000; // while visiting another server: how often the link
  * An outbound WebSocket from a Durable Object, shaped like the one home.js
  * expects (onopen/onmessage/onclose, readyState, send, close).
  */
-export function cloudflareSocket(url) {
+export function cloudflareSocket(url, token) {
 	const sock = { readyState: 0, onopen: null, onmessage: null, onclose: null, onerror: null };
 	let inner = null;
 	sock.send = (d) => inner?.send(d);
@@ -26,7 +27,7 @@ export function cloudflareSocket(url) {
 			inner?.close(code, reason);
 		} catch {}
 	};
-	fetch(url.replace(/^ws/, 'http'), { headers: { Upgrade: 'websocket' } })
+	fetch(url.replace(/^ws/, 'http'), { headers: { Upgrade: 'websocket', ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
 		.then((res) => {
 			inner = res.webSocket;
 			if (!inner) throw new Error(`no websocket (HTTP ${res.status})`);
@@ -145,7 +146,7 @@ export class UserHub {
 			await this.state.storage.put('isBot', isBot);
 
 			server.send(JSON.stringify(await buildWebState(this.env, userId)));
-			return new Response(null, { status: 101, webSocket: client });
+			return new Response(null, { status: 101, webSocket: client, headers: offersPureTalk(request.headers.get('Sec-WebSocket-Protocol')) ? { 'Sec-WebSocket-Protocol': SOCKET_PROTOCOL } : {} });
 		}
 
 		return new Response('Not Found', { status: 404 });

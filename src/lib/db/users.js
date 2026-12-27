@@ -314,6 +314,8 @@ export async function saveUser(env, userId, user) {
 		);
 
 		const read = w[COINS_READ];
+		// Read from the database, but gone since: deleted meanwhile (core/delete-account.js). Don't bring it back.
+		if (read !== undefined && !(await env.DB.prepare('SELECT 1 FROM users WHERE id = ?').bind(uuid).first())) return;
 		if (read !== undefined) delete flatUser.coins;
 		await upsert(env.DB, 'users', 'id', flatUser);
 		const change = Math.trunc((w.coins || 0) - (read ?? w.coins ?? 0));

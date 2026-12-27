@@ -65,6 +65,10 @@ export async function handleApiRequest(request, env, ctx) {
 			const { handleResendVerification } = await import('./auth_handlers.js');
 			return handleResendVerification(request, env);
 		}
+		if (path === '/api/auth/delete-account' && method === 'POST') {
+			const { handleDeleteAccount } = await import('./auth_handlers.js');
+			return handleDeleteAccount(request, env);
+		}
 		if (path === '/api/auth/forgot-password' && method === 'POST') {
 			const { handleForgotPassword } = await import('./auth_handlers.js');
 			return handleForgotPassword(request, env, ctx);

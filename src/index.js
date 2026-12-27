@@ -9,6 +9,7 @@ export { FederationRelay } from './objects/FederationRelay.js';
 
 import { processUpdate, runScheduledSequencer } from './handlers/update.js';
 import { ensureInstanceSettings, nsfwAllowed } from './config/instance.js';
+import { socketToken } from './lib/socket-token.js';
 import { quietConsole } from './lib/log.js';
 import { setFederationLinkProxy } from './platform/federation/home.js';
 import { RELAY_PATH, authorizeRelay, handleRelayed } from './platform/federation/relay.js';
@@ -146,11 +147,12 @@ export default {
 			if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
 				return new Response('Expected Upgrade: websocket', { status: 426 });
 			}
-			const userId = await sessionUserId(env, url.searchParams.get('token'));
+			const userId = await sessionUserId(env, socketToken(request.headers.get('Sec-WebSocket-Protocol'), request.headers.get('Authorization'), url));
 			if (!userId) return new Response('Unauthorized', { status: 401 });
 
 			const headers = new Headers(request.headers);
 			headers.set('X-PureTalk-User', userId);
+			headers.delete('Authorization');
 			const stub = env.USER_HUB.get(env.USER_HUB.idFromName(userId));
 			return stub.fetch(new Request('https://hub/connect', { method: 'GET', headers }));
 		}

@@ -37,8 +37,11 @@ Rules:
 The bot connects to the WebSocket with its token:
 
 ```
-wss://<instance>/api/ws?token=bot_…
+wss://<instance>/api/ws
+Authorization: Bearer bot_…
 ```
+
+(`?token=bot_…` in the address works too, but then the token ends up in proxies' logs.)
 
 Frames it can send (JSON):
 
@@ -80,7 +83,7 @@ Minimal Node example:
 
 ```js
 import WebSocket from 'ws';
-const ws = new WebSocket(`wss://puretalk.example/api/ws?token=${process.env.BOT_TOKEN}`);
+const ws = new WebSocket('wss://puretalk.example/api/ws', { headers: { Authorization: `Bearer ${process.env.BOT_TOKEN}` } });
 ws.on('open', () => ws.send(JSON.stringify({ type: 'action', data: 'join_lobby_global_sfw_lounge' })));
 ws.on('message', (raw) => {
 	const ev = JSON.parse(raw);

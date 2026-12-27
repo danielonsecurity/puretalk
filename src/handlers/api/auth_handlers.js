@@ -6,8 +6,9 @@ import { hashPassword, verifyPassword, verifyTelegramHash, verifyGoogleIdToken }
 import { mediaPublicUrl, createUploadUrl, MAX_UPLOAD_BYTES } from '../../platform/storage.js';
 import { getCorsHeaders, getSessionUser } from './permissions.js';
 import { esc } from '../../lib/utils.js';
-import { countUp, sender } from '../../lib/limits.js';
+import { countUp, sender, loginAttempt } from '../../lib/limits.js';
 import { hashCode } from '../../config/signups.js';
+import { t } from '../../config/locales.js';
 
 export async function handleGuestAuth(request, env) {
 	const who = sender(request.headers.get('CF-Connecting-IP'));
@@ -597,6 +598,28 @@ export async function handleResendVerification(request, env) {
 	const mail = await import('../../platform/email.js');
 	const r = await mail.sendVerificationEmail(env, { userId: user.id, email: row.email, ip: request.headers.get('CF-Connecting-IP') });
 	return r.ok ? json({ message: 'Verification mail sent.' }) : json({ error: 'The verification mail could not be sent. Ask the instance admin.' }, 502);
+}
+
+/** POST /api/auth/delete-account { confirm: 'DELETE', password? }: the password if the account has one. */
+export async function handleDeleteAccount(request, env) {
+	const headers = getCorsHeaders(request);
+	const user = await getSessionUser(request, env);
+	if (!user) return Response.json({ error: 'unauthorized' }, { status: 401, headers });
+	const { confirm, password } = await request.json().catch(() => ({}));
+	const { deletionProblem, deleteAccount } = await import('../../core/delete-account.js');
+	const problem = await deletionProblem(env, user.id);
+	if (problem) return Response.json({ error: problem, message: t(user.profile?.botLang || 'en', `del_err_${problem}`) }, { status: 409, headers });
+	if (confirm !== 'DELETE') return Response.json({ error: 'not_confirmed' }, { status: 400, headers });
+	const row = await env.DB.prepare('SELECT email, password_hash FROM users WHERE id = ?').bind(user.id).first();
+	if (row.password_hash) {
+		if (!password) return Response.json({ error: 'password_needed' }, { status: 403, headers });
+		const attempt = await loginAttempt(env, String(row.email).toLowerCase(), request.headers.get('CF-Connecting-IP'));
+		if (!attempt.ok) return Response.json({ error: 'too_many', message: 'Too many tries. Please wait 15 minutes.' }, { status: 429, headers });
+		if (!(await verifyPassword(String(password), row.password_hash))) return Response.json({ error: 'wrong_password', message: 'That password is not right.' }, { status: 403, headers });
+		await attempt.worked();
+	}
+	await deleteAccount(env, user.id);
+	return Response.json({ ok: true }, { headers });
 }
 
 /** POST /api/auth/forgot-password { email }: mails a link. The answer never tells whether the account exists. */

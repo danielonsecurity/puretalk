@@ -21,7 +21,7 @@ export const STALE_MS = 70_000;
 export const OUTBOX_MAX_AGE_MS = 5 * 60_000;
 export const REPLAY_MAX_AGE_MS = 10 * 60_000;
 
-export function openLink({ url, WebSocket: WS = globalThis.WebSocket, log = console, onOpen = () => {}, onEvent = () => {}, now = () => Date.now() }) {
+export function openLink({ url, token, WebSocket: WS = globalThis.WebSocket, log = console, onOpen = () => {}, onEvent = () => {}, now = () => Date.now() }) {
 	let ws = null;
 	let open = false;
 	let stopped = false;
@@ -108,7 +108,7 @@ export function openLink({ url, WebSocket: WS = globalThis.WebSocket, log = cons
 		if (stopped) return;
 		let sock;
 		try {
-			sock = new WS(url);
+			sock = token ? new WS(url, ['puretalk', `token.${token}`]) : new WS(url);
 		} catch (e) {
 			ws = { close() {} };
 			return drop(`connect failed: ${e?.message || e}`);

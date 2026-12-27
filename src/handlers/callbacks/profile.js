@@ -55,6 +55,23 @@ export async function handleProfileCallbacks({ env, user, data, chatId, token, m
 		return sendProfile(chatId, user, token, msgId);
 	}
 
+	// --- DELETE MY ACCOUNT ---
+	if (data === 'edit_delete_me' || data === 'edit_delete_me_yes') {
+		const { sendMenu, sendMessageHTML } = await import('../../lib/telegram.js');
+		const { deletionProblem, deleteAccount } = await import('../../core/delete-account.js');
+		await answerCallback(cb.id, token).catch(() => {});
+		const problem = await deletionProblem(env, user.id);
+		if (problem) return sendMessageHTML(chatId, t(lang, `del_err_${problem}`), token);
+		// On the web, an account with a password is deleted from the settings, which ask for it.
+		const row = await env.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(user.id).first();
+		if (row.password_hash && cb._transport === 'web') return sendMessageHTML(chatId, t(lang, 'del_use_settings'), token);
+		if (data === 'edit_delete_me') {
+			return sendMenu(chatId, t(lang, 'del_ask'), [[{ text: t(lang, 'btn_del_yes'), callback_data: 'edit_delete_me_yes' }], [{ text: t(lang, 'btn_del_no'), callback_data: 'view_profile' }]], token, 'HTML');
+		}
+		await sendMessageHTML(chatId, t(lang, 'del_done'), token).catch(() => {});
+		return deleteAccount(env, user.id);
+	}
+
 	// --- 2. LIST/RADIO SELECTIONS (ID-based) ---
 
 	// App Language

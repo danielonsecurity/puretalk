@@ -734,7 +734,8 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 		link?.stop();
 	}
 	link = openLink({
-		url: `${BASE.replace(/^http/, 'ws')}/api/ws?token=${encodeURIComponent(TOKEN)}`,
+		url: `${BASE.replace(/^http/, 'ws')}/api/ws`,
+		token: TOKEN,
 		WebSocket: WS,
 		log: console,
 		onOpen: () => send({ type: 'get_state' }),

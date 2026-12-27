@@ -179,7 +179,7 @@ const links = new Map(); // userId -> { ws, open, queue, timer, closing }
 const unsent = new Map(); // userId -> frames that were waiting when the link dropped
 
 function wsUrl(visit) {
-	return `${visit.host_url.replace(/^http/, 'ws')}/api/ws?token=${encodeURIComponent(visit.token)}`;
+	return `${visit.host_url.replace(/^http/, 'ws')}/api/ws`;
 }
 
 export async function openLink(env, visit, opts = {}) {
@@ -197,7 +197,7 @@ export async function openLinkWith(driver, env, visit, { initial = false } = {})
 	const link = { ws: null, open: false, queue: unsent.get(userId) || [], timer: null, closing: false, retry: existing?.retry || 0 };
 	unsent.delete(userId);
 	links.set(userId, link);
-	const ws = driver(wsUrl(visit));
+	const ws = driver(wsUrl(visit), visit.token);
 	link.ws = ws;
 
 	ws.onopen = () => {

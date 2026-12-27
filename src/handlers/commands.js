@@ -322,6 +322,10 @@ export async function handleCommands(msg, user, env, ctx) {
 
 	if (cmd === '/profile') return sendProfile(chatId, user, token);
 	if (cmd === '/help') return sendHelp(chatId, user, token);
+	if (cmd === '/deleteaccount') {
+		const { handleProfileCallbacks } = await import('./callbacks/profile.js');
+		return handleProfileCallbacks({ env, user, data: 'edit_delete_me', chatId, token, cb: { id: `cmd:${chatId}`, _transport: msg?._transport } });
+	}
 
 	// Bots: any verified user can create a few (/newbot), manage them (/mybots,
 	// /bottoken, /deletebot); admins see all (/bots). See docs/BOTS.md.
@@ -399,7 +403,7 @@ export async function handleCommands(msg, user, env, ctx) {
 			return sendMessageHTML(
 				chatId,
 				`🤖 <b>${esc(arg)}</b> is ready.\nID: <code>${r.userId}</code>\nToken: <tg-spoiler><code>${r.token}</code></tg-spoiler>\n\n` +
-					`Your program connects to <code>/api/ws?token=…</code> and talks like the web app (docs/BOTS.md). Keep the token secret; <code>/bottoken ${r.userId}</code> replaces it.\n\n🔒 To use it in your own 1-on-1s, start it and switch it on in /chatbots.\n\n` +
+					`Your program connects to <code>/api/ws</code> and talks like the web app (docs/BOTS.md). Keep the token secret; <code>/bottoken ${r.userId}</code> replaces it.\n\n🔒 To use it in your own 1-on-1s, start it and switch it on in /chatbots.\n\n` +
 					(await (await import('../platform/telegram-groups/index.js')).roomIdsFor(env, user, lang)),
 				token,
 			);

@@ -231,6 +231,7 @@ export async function renderProfileMenuForTelegram(chatId, token, profileData, l
 			{ text: profileData.user.friendAlerts ? t(lang, 'btn_friend_alerts_on') : t(lang, 'btn_friend_alerts_off'), callback_data: 'toggle_friend_alerts' },
 			{ text: profileData.user.hidePresence ? t(lang, 'btn_presence_hidden') : t(lang, 'btn_presence_shown'), callback_data: 'toggle_hide_presence' },
 		],
+		[{ text: t(lang, 'btn_del_account'), callback_data: 'edit_delete_me' }],
 		[{ text: t(lang, 'btn_back_main'), callback_data: 'back_main' }],
 	];
 

@@ -659,7 +659,8 @@ export function startGifBot(config, env, { WebSocket: WS = globalThis.WebSocket,
 		link?.stop();
 	}
 	link = openLink({
-		url: `${BASE.replace(/^http/, 'ws')}/api/ws?token=${encodeURIComponent(TOKEN)}`,
+		url: `${BASE.replace(/^http/, 'ws')}/api/ws`,
+		token: TOKEN,
 		WebSocket: WS,
 		log: console,
 		onOpen: () => {
