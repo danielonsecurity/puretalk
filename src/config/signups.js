@@ -3,14 +3,15 @@
 // Who may make an account on this server:
 //
 // - open (default): anyone.
-// - invite: only people with the admin's invite link (setup wizard, "Network" step).
+// - invite: only people with the admin's invite link (setup wizard, "Content" step).
 // - setup: with SETUP_LINK=required, a new server without an admin takes one person:
 //   whoever has its setup link, once (`puretalk-admin setup-link`). Without this the
 //   first to sign up becomes admin, and a new address can be found by strangers
 //   (HTTPS certificates are listed publicly).
 //
 // Every way to get an account asks checkSignup() first. People with an account, bots,
-// visitors from other servers and members of a connected Telegram group don't.
+// visitors from other servers don't. Members of a Telegram group connected by someone with
+// an account can chat in that group, but need the link to open the bot or log in on the web.
 
 import { hasAdmin, instanceSettings } from './instance.js';
 

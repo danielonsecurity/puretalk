@@ -442,6 +442,7 @@
     "tgg_not_connected": "This group isn't connected yet.",
     "tgg_invite_link": "🔗 PureTalk people can join this group's room with this link:\n{link}",
     "tgg_start_bot_first": "Open @PureTalkChatBot first and set up your profile, then try again.",
+    "tgg_invite_only": "This server is invite-only. Open the bot with an invite link first, then connect your group.",
     "tgg_connected": "✅ <b>{title} is connected to PureTalk.</b>\n\nTry <code>!hangman</code> or any PureTalk bot. /top shows who's most active, /events what's on, /meet finds you someone new for a 1-on-1.\n\n🆔 This group's room ID (for your bots): <code>{room}</code>\n\nThe room is <b>Private</b> for now: only this group and bots. An admin can change that with /puretalk.",
     "tgg_disconnected": "⛔ This group is no longer connected to PureTalk.",
     "tgg_removed_audience": "🚪 You left <b>{title}</b>: the group changed who its room is for.",

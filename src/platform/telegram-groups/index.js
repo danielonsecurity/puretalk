@@ -302,6 +302,12 @@ async function groupCallback(env, cb, ctx) {
 	if (data.startsWith('tgg_')) {
 		if (!(await isGroupAdmin(env, chatId, cb.from.id))) return answerCallback(cb.id, token, t(lang, 'tgg_admins_only_short'), true);
 		let g = await groupByChat(env, chatId);
+		if (data === 'tgg_connect') {
+			// Invite-only: a stranger's own group would be a way in (config/signups.js).
+			const { signupMode } = await import('../../config/signups.js');
+			const known = await getUser(env, String(cb.from.id));
+			if ((!known || known.groupOnly) && (await signupMode(env)) !== 'open') return answerCallback(cb.id, token, t(lang, 'tgg_invite_only'), true);
+		}
 		const member = await ensureMember(env, cb.from);
 		if (data === 'tgg_connect') {
 			g = await connect(env, cb.message.chat, member);

@@ -256,7 +256,7 @@ async function handleMessageInner(msg, env, ctx) {
 	// Load the user relationally
 	let user = await getUser(env, chatId);
 	const isNewUser = !user;
-	if (isNewUser && (msg._transport || 'telegram') === 'telegram') {
+	if ((isNewUser || user.groupOnly) && (msg._transport || 'telegram') === 'telegram') {
 		// An invite-only server: t.me/<bot>?start=invite_<code> (config/signups.js).
 		const code = /^\/start\s+invite_([a-f0-9]+)$/i.exec(text)?.[1];
 		const { checkSignup } = await import('../config/signups.js');

@@ -337,6 +337,10 @@ export async function handleTelegramAuth(request, env) {
 
 		// 🎯 FIXED: Query existing account mapping through transparent resolver to prevent UNIQUE conflicts
 		let finalId = await resolveIdentity(env, tgId);
+		if (finalId && (await getUser(env, finalId))?.groupOnly) {
+			const refused = await (await import('../../config/signups.js')).refuseSignup(env, invite);
+			if (refused) return refused;
+		}
 
 		if (!finalId) {
 			const activeUser = await getSessionUser(request, env);

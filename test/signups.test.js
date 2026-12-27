@@ -119,6 +119,29 @@ describe('an invite-only server', () => {
 		const start = await call('/api/auth/telegram/start', { link: true }, admin);
 		await send(7002, `/start tglogin_${start.data.code}`);
 		expect((await call('/api/auth/telegram/poll', { code: start.data.code })).data.status).toBe('linked');
+		// Nor is a Telegram group: a stranger can't connect theirs, and members of a real one
+		// chat there, but don't get into the bot or the web without the link.
+		const { processUpdate } = await import('../src/handlers/update.js');
+		const group = async (from, chat, extra) => {
+			await processUpdate({ update_id: ++ip, ...extra({ id: from, first_name: 'G', language_code: 'en' }, { id: chat, type: 'supergroup', title: 'Mine' }) }, h.env, h.ctx);
+			await h.settle();
+		};
+		const press = (id, chat) => group(id, chat, (from, c) => ({ callback_query: { id: `c${++ip}`, from, data: 'tgg_connect', message: { message_id: 1, chat: c } } }));
+		const connected = () => h.db.prepare('SELECT COUNT(*) n FROM tg_groups').first();
+		h.telegram.setAdmins(-1007, [7010]);
+		await press(7010, -1007);
+		expect((await connected()).n).toBe(0);
+		expect(await has(7010)).toBeFalsy();
+		h.telegram.setAdmins(-1008, [7001]);
+		await press(7001, -1008);
+		expect((await connected()).n).toBe(1);
+		await group(7011, -1008, (from, chat) => ({ message: { message_id: ++ip, date: 1, from, chat, text: 'hi all' } }));
+		const light = () => h.db.prepare('SELECT u.group_only FROM users u JOIN identities i ON i.id = u.id WHERE i.telegram_id = ?').bind('7011').first();
+		expect((await light()).group_only).toBe(1);
+		await send(7011, '/start');
+		expect((await light()).group_only).toBe(1);
+		await send(7011, `/start invite_${code}`);
+		expect((await light()).group_only).toBe(0);
 		// Logging in isn't a way around it.
 		const login = await call('/api/auth/telegram/start', {});
 		await send(7003, `/start tglogin_${login.data.code}`);
