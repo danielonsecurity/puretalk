@@ -87,6 +87,8 @@ class D1Statement {
 export class D1Sqlite {
 	constructor(path = ':memory:') {
 		this._raw = new DatabaseSync(path);
+		// puretalk-admin writes to it too, while the server runs: wait for it instead of failing.
+		this._raw.exec('PRAGMA busy_timeout = 5000;');
 		this._raw.exec('PRAGMA foreign_keys = ON;');
 		if (path !== ':memory:') this._raw.exec('PRAGMA journal_mode = WAL;');
 	}

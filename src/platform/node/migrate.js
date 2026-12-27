@@ -24,9 +24,17 @@ export function migrate(db, root) {
 	if (!hasUsers) {
 		const schema = join(root, 'schema.sql');
 		if (!existsSync(schema)) throw new Error('schema.sql not found');
-		raw.exec(readFileSync(schema, 'utf8'));
-		const mark = raw.prepare('INSERT OR IGNORE INTO d1_migrations (name) VALUES (?)');
-		for (const f of files) if (f <= BASELINE) mark.run(f);
+		// All or nothing: a server stopped in the middle of this starts over next time.
+		raw.exec('BEGIN IMMEDIATE');
+		try {
+			raw.exec(readFileSync(schema, 'utf8'));
+			const mark = raw.prepare('INSERT OR IGNORE INTO d1_migrations (name) VALUES (?)');
+			for (const f of files) if (f <= BASELINE) mark.run(f);
+			raw.exec('COMMIT');
+		} catch (e) {
+			raw.exec('ROLLBACK');
+			throw e;
+		}
 		console.log(`[MIGRATE] created a new database from schema.sql`);
 	}
 
@@ -41,7 +49,7 @@ export function migrate(db, root) {
 	for (const f of files) {
 		if (applied.has(f)) continue;
 		const sql = readFileSync(join(dir, f), 'utf8');
-		raw.exec('BEGIN');
+		raw.exec('BEGIN IMMEDIATE');
 		try {
 			raw.exec(sql);
 			raw.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(f);
