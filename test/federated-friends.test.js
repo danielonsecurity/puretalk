@@ -181,4 +181,28 @@ describe('friends on another server', () => {
 		expect((await post('/friends/status', { friends: [{ from, to: bob.id }] })).data.friends[0].status).toBe('none');
 		expect(await bob.friends()).toEqual([]);
 	}, 30000);
+
+	it('matches a visitor with someone on a third server', async () => {
+		await bob.action('confirm_stop_yes');
+		await bob.is('idle');
+		await until(() => !evil.chat, 'the third server still has a chat');
+		// Ana, from A, visits B. Only B knows the third server, whose Echo is free.
+		await ana.action('fed_menu');
+		await ana.press(`fed_visit_${b.name}`);
+		await ana.sees(/You are now/);
+		await ana.action('search_global');
+		await until(() => evil.chat, () => `no match\n${b.log.join('').slice(-1500)}`);
+		ana.say('hello from a visitor');
+		await ana.sees(/You said: hello from a visitor/);
+
+		// It was her visitor account on B that was matched.
+		const guest = evil.chat.them;
+		await ana.action('confirm_stop_yes');
+		await until(() => !evil.chat, 'the chat did not end');
+		evil.server.closeAllConnections();
+		const { DatabaseSync } = await import('node:sqlite');
+		const db = new DatabaseSync(join(b.dir, 'db.sqlite'));
+		expect(db.prepare('SELECT peer FROM fed_accounts WHERE user_id = ?').get(guest)).toEqual({ peer: a.name });
+		db.close();
+	}, 40000);
 });

@@ -166,4 +166,14 @@ describe('the network for owners', () => {
 		await call('/api/admin/federation/options', { method: 'POST', body: { shareBlocks: true } });
 		expect(await sharedBlocks(h.env)).toEqual([{ name: 'friend.example', reason: 'Harassment' }]);
 	});
+
+	it('finds a waiting visitor for any server but their own', async () => {
+		const v = await h.webUser();
+		await h.db.prepare("UPDATE users SET state = 'searching', gender = 'w' WHERE id = ?").bind(v.id).run();
+		await h.db.prepare("INSERT INTO fed_accounts (user_id, peer, remote_user_id, created_at) VALUES (?, 'home.example', 'x', 0)").bind(v.id).run();
+		const { findMatch } = await import('../src/core/matching.js');
+		const them = { profile: { age: '30', gender: 'm', nsfwEnabled: false }, wallet: {}, blocked: [] };
+		expect(await findMatch(h.env, 'fed:third.example:y', them, { remote: 'third.example' })).toBe(v.id);
+		expect(await findMatch(h.env, 'fed:home.example:y', them, { remote: 'home.example' })).toBe(null);
+	});
 });

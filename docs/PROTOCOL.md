@@ -68,6 +68,9 @@ another host.
 
 ## Signing
 
+Send a `User-Agent` of your own with every request, `GET /server` too: some servers sit
+behind services that refuse the default of common libraries, with a `403` that isn't JSON.
+
 Every request except `GET /server` carries:
 
 | Header | |

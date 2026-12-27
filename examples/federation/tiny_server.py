@@ -68,6 +68,8 @@ class NoRedirects(urllib.request.HTTPRedirectHandler):
 
 
 http_client = urllib.request.build_opener(NoRedirects)
+# Say who we are: Cloudflare, among others, refuses Python's default ("Python-urllib").
+http_client.addheaders = [("User-Agent", "tiny-server-python")]
 
 
 class TinyServer:

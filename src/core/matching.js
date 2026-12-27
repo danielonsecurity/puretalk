@@ -31,10 +31,10 @@ export function ageInRange(theirAgeStr, minAge, maxAge) {
 // FIND A MATCH (Core Engine)
 // ============================================================
 /**
- * @param {{ remote?: boolean }} opts remote: for someone on another server. Only people waiting in
- *   the queue who live here, and nothing about them changes until the match is confirmed.
+ * @param {{ remote?: string }} opts remote: for someone on that server. Only people waiting in the
+ *   queue here (visitors too, unless that server is their home), and nothing about them changes until the match is confirmed.
  */
-export async function findMatch(env, chatId, user, { remote = false } = {}) {
+export async function findMatch(env, chatId, user, { remote = null } = {}) {
 	const { GENDERS } = await import('../config/constants.js');
 
 	const useMyFilters = user.wallet?.oneShotFilter === true;
@@ -48,11 +48,11 @@ export async function findMatch(env, chatId, user, { remote = false } = {}) {
 
 	const { results } = await env.DB.prepare(
 		`SELECT id FROM users
-		 WHERE ${remote ? "state = 'searching' AND id NOT IN (SELECT user_id FROM fed_accounts)" : "(state = 'searching' OR (state = 'in_group' AND looking_since > 0))"} AND gender IN (${genderPlaceholders}) AND id != ?
+		 WHERE ${remote ? "state = 'searching' AND id NOT IN (SELECT user_id FROM fed_accounts WHERE peer = ?)" : "(state = 'searching' OR (state = 'in_group' AND looking_since > 0))"} AND gender IN (${genderPlaceholders}) AND id != ?
 		   AND id NOT IN (SELECT user_id FROM jail_sentences WHERE expires_at = 0 OR expires_at > ?)
 		 ORDER BY (boost_until > ?) DESC`, // a match boost (shop) puts you first
 	)
-		.bind(...gendersToScan, myTID, Date.now(), Date.now())
+		.bind(...(remote ? [remote] : []), ...gendersToScan, myTID, Date.now(), Date.now())
 		.all();
 
 	for (const row of results) {

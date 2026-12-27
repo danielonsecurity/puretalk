@@ -184,11 +184,12 @@ export async function offerToPeers(env, userId, { servers = OFFER_SERVERS, attem
 		await new Promise((r) => setTimeout(r, left + 50));
 		return offerToPeers(env, userId, { servers, attempt });
 	}
-	if (await env.DB.prepare('SELECT 1 FROM fed_accounts WHERE user_id = ?').bind(userId).first()) return false; // a visitor from elsewhere
+	// A visitor is matched like anyone here, but not with the server they came from.
+	const visitor = await env.DB.prepare('SELECT peer FROM fed_accounts WHERE user_id = ?').bind(userId).first();
 	lastOffer.set(userId, Date.now());
 
 	const { activePeers } = await import('./peers.js');
-	const queue = rankPeers(await activePeers(env)).slice(0, servers);
+	const queue = rankPeers((await activePeers(env)).filter((p) => p.name !== visitor?.peer)).slice(0, servers);
 	let over = false; // matched, or no longer searching
 	let raced = false;
 	let accepting = Promise.resolve();
@@ -321,7 +322,7 @@ export async function handleOffer(env, peer, body) {
 		blocked: [],
 	};
 	const { findMatch } = await import('../../core/matching.js');
-	const candId = await findMatch(env, pseudo.id, pseudo, { remote: true });
+	const candId = await findMatch(env, pseudo.id, pseudo, { remote: peer });
 	if (!candId || maybeStandIn(candId)) return nobody();
 	if (!(await claim(env, candId, 'searching', 'fed_pending'))) return nobody();
 	const saved = await env.DB.prepare('INSERT OR IGNORE INTO fed_tickets (ticket, peer, local_user_id, remote, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -519,7 +520,7 @@ export async function federatedMatchTick(env) {
 		.catch(() => {});
 
 	const { results } = await env.DB.prepare(
-		`SELECT id FROM users WHERE state = 'searching' AND id NOT LIKE '${STANDIN_PREFIX}%' AND id NOT IN (SELECT user_id FROM fed_accounts) LIMIT 50`,
+		`SELECT id FROM users WHERE state = 'searching' AND id NOT LIKE '${STANDIN_PREFIX}%' LIMIT 50`,
 	).all();
 	for (const [id, at] of lastOffer) if (now - at > 10 * OFFER_EVERY_MS) lastOffer.delete(id);
 	const due = (results || []).filter((r) => now - (lastOffer.get(r.id) || 0) >= OFFER_EVERY_MS).slice(0, OFFERS_PER_TICK);
