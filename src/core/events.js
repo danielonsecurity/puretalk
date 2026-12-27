@@ -527,7 +527,7 @@ async function announceInRoom(env, ev, token) {
 	if (!ev.roomId || ev.placeKind === 'party') return;
 	const host = await getUser(env, ev.hostId).catch(() => null);
 	const { displayName } = await import('./user.js');
-	const { results } = await env.DB.prepare('SELECT rm.user_id, u.bot_lang FROM room_members rm JOIN users u ON u.id = rm.user_id WHERE rm.room_id = ?').bind(ev.roomId).all();
+	const { results } = await env.DB.prepare('SELECT rm.user_id, u.bot_lang FROM room_members rm JOIN users u ON u.id = rm.user_id WHERE rm.room_id = ? AND rm.user_id NOT IN (SELECT user_id FROM bots)').bind(ev.roomId).all();
 	for (const m of results || []) {
 		if (m.user_id === ev.hostId) continue;
 		const l = m.bot_lang || 'en';

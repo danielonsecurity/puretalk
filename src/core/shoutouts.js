@@ -408,7 +408,7 @@ export async function announceShoutouts(env, token = env.BOT_TOKEN, now = Date.n
 		done.add(room);
 
 		const { results: members } = await env.DB.prepare(
-			'SELECT rm.user_id, u.bot_lang, u.age, u.nsfw_enabled FROM room_members rm JOIN users u ON u.id = rm.user_id WHERE rm.room_id = ?',
+			'SELECT rm.user_id, u.bot_lang, u.age, u.nsfw_enabled FROM room_members rm JOIN users u ON u.id = rm.user_id WHERE rm.room_id = ? AND rm.user_id NOT IN (SELECT user_id FROM bots)',
 		)
 			.bind(room)
 			.all();
