@@ -51,6 +51,19 @@ Either way you get the **setup wizard** in the browser: content (SFW only or
 SFW and 18+), rooms, joining the network, and Telegram. Reference for every
 setting: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md).
 
+### Why run one
+
+- **It's yours**: your name, logo, colours, rooms and rules, on the web and in your
+  own Telegram bot. Coin sales in Telegram Stars go to your bot.
+- **It isn't empty on day one**: when nobody on your server fits, people are matched
+  across the network. You choose when, or not at all.
+- **Your Telegram group can be a room** on it.
+- **People find it**: open servers are listed on every server's `/servers` page.
+- **You decide who you're connected to**: block servers, or follow the blocklist of
+  an admin you trust.
+- **No lock-in**: the [protocol](docs/PROTOCOL.md) is open, with
+  [small example servers](examples/federation) in JavaScript and Python.
+
 ## Repositories
 
 - **puretalk** (this one): the server (API, Telegram bot, federation, games).

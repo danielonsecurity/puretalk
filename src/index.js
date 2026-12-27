@@ -174,10 +174,11 @@ export default {
 		if (url.pathname === '/api/config' && request.method === 'GET') {
 			const { serverName } = await import('./platform/federation/keys.js');
 			const { brand } = await import('./config/brand.js');
+			const { inNetwork } = await import('./platform/federation/network.js');
 			// google_client_id: public by nature (it's in Google's sign-in button); the web app reads it here,
 			// so one prebuilt image works for every server.
 			return withCors(
-				Response.json({ name: serverName(env), brand: brand(env), bot_username: env.BOT_USERNAME || null, webapp_url: env.WEBAPP_URL || null, nsfw: nsfwAllowed(), google_client_id: env.GOOGLE_CLIENT_ID || null }),
+				Response.json({ name: serverName(env), brand: brand(env), network: inNetwork(env), bot_username: env.BOT_USERNAME || null, webapp_url: env.WEBAPP_URL || null, nsfw: nsfwAllowed(), google_client_id: env.GOOGLE_CLIENT_ID || null }),
 				origin,
 			);
 		}

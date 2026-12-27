@@ -89,7 +89,7 @@ In the Pages project, add the custom domain `chat.example.com`. The Worker's
 ## 6. Your admin account and the setup wizard
 
 Open `https://chat.example.com` and sign up: the first account is the admin.
-The setup wizard then asks about content (SFW only, or SFW and 18+), rooms,
+The setup wizard then asks for your brand, content (SFW only, or SFW and 18+), rooms,
 the PureTalk network and Telegram. For Telegram, paste your bot token: the
 server sets its webhook (`/api/telegram`), menu and description. Then press
 **Use @yourbot as me** to make your Telegram account the same admin account.

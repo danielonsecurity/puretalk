@@ -44,15 +44,18 @@ All paths below start with `/api/federation/v1`.
   "key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
   "protocol": 2,
   "min_protocol": 2,
-  "capabilities": ["media"],
+  "capabilities": ["media", "blocklist", "friends"],
   "mode": "open",
-  "description": "Optional, shown to people",
-  "online": 12, "rooms": 3, "nsfw": false
+  "title": "Night Owls", "description": "Where night owls talk",
+  "topic": "Late nights", "languages": ["en", "ro"], "listed": true,
+  "online": 12, "searching": 2, "rooms": 3, "nsfw": false
 }
 ```
 
 `network`, `name`, `key`, `protocol`, `min_protocol` and `capabilities` are required;
-`capabilities` may be empty. `name`
+`capabilities` may be empty. The last three lines are optional, for people
+choosing a server; `listed: false` keeps it out of public lists. They are only what the
+server says about itself: treat them as untrusted text. `name`
 MUST be the host this was fetched from. Only a server's own address says what
 its key is: never take it from a third server. Don't follow redirects to
 another host.
@@ -60,6 +63,8 @@ another host.
 | Capability | Meaning |
 |---|---|
 | `media` | Takes files at `/media/<ext>` |
+| `blocklist` | Answers `GET /blocklist` |
+| `friends` | Takes `POST /friend` and `POST /friends/status` |
 
 ## Signing
 
@@ -200,6 +205,43 @@ The body is the file, 20 MB at most. Answers `{ "url" }`, to be used in
 `media.url`. The type follows from the extension; never store anything a browser
 would run. Extensions PureTalk takes: jpg jpeg png webp gif mp4 webm mov tgs ogg
 mp3 m4a pdf bin.
+
+## Friends (capability `friends`)
+
+Two people who had a 1-on-1 can stay in touch. Each server keeps its own record of
+the friendship and checks it on every request.
+
+### `POST /friend` `{ action, from, to, ... }`
+
+`from` is the sender's user, `to` the receiver's. `200` is a yes. `403 not_friends`
+is the answer to anything these two people may not do, and also when there is no
+such person: never tell the two apart.
+
+| `action` | Meaning |
+|---|---|
+| `request` | `from` wants to be friends. Only accept it from the last person `to` had a 1-on-1 with, and let `to` decide. A `200` doesn't say whether `to` was asked |
+| `accept` | Yes to a request `to` made. Refuse it if they didn't |
+| `remove` | They are no longer friends |
+| `ask` | `{ chat, user }`: wants a 1-on-1 now. `chat` is a new UUID. Answers `{ "live": true }` if `to` is being asked (they have 2 minutes), else `false` |
+| `answer` | `{ chat, accept, user }`: the reply to `ask`. With `accept: true`, the asking side starts the chat, then answers `{ "ok": true, "user": … }`; `409` if it's too late |
+
+The chat then works like a matched one, with `chat` as its id. A message may arrive
+before the answer does: reply `503` until you are ready, and it will come again. No
+answer to `answer`: send `/chat/end`. Apply your age rules here as in matching.
+
+### `POST /friends/status` `{ "friends": [{ from, to }] }` (50 at most)
+
+Answers `{ "friends": [{ from, to, status, last_seen }] }`. `status` is `online`, `busy`
+(in a 1-on-1), `offline`, `hidden`, or `none` when they aren't friends (then forget the
+friendship). `last_seen` is optional, in ms, rounded to the hour.
+
+## Blocklists (capability `blocklist`)
+
+### `GET /blocklist`
+
+Signed. Answers `{ "servers": [{ name, reason }] }`: servers blocked by the admin
+themselves, not ones taken over from someone else's list. Empty if they don't share it.
+Following a list is the admin's choice, and their own decisions come first.
 
 ## Visiting
 

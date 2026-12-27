@@ -81,6 +81,32 @@ Edits and reactions aren't relayed yet (not within one server either).
 
 Works on Node and Cloudflare alike (plain signed HTTPS requests).
 
+## For server owners
+
+- **Your own brand** (*Setup → Brand*): name, logo, colour, one-line description,
+  welcome text, topic and languages, on the web, in your Telegram bot, in emails
+  and in the server list. A small link says the server is part of the network.
+- **Who your people are matched with** (*Setup → Network*): your own members first
+  and then the network right away (the default), your own only for the first 20
+  seconds, or only your own. You can also limit it to people from other servers
+  who speak certain languages.
+- **Numbers** (*Admin → Federation*): people online and searching across the
+  network, and this week's chats and visits between servers. Only counts are kept.
+- **The public list**: every open server has a page at `/servers` with the open
+  servers it knows, for people choosing one (JSON: `/api/network/directory`).
+  You're listed unless you turn it off, and you can unlist servers on yours.
+- **Shared blocklists**: publish which servers you block, and follow the blocks of
+  admins you trust. A list never overrides a server you added, approved or blocked
+  yourself, and its blocks go away when you stop following it.
+
+## Friends across servers
+
+After a 1-on-1 with someone on another server, *Add friend* works as usual. Both
+have to agree. Friends show up in the normal list as on, busy or away (never which
+room they're in), and one tap asks them for a chat; both stay on their own
+servers. Removing or blocking someone ends it on both. The code is
+`src/platform/federation/friends.js`.
+
 ## Finding and trusting servers
 
 A server is named after its address: the host (and port) of its

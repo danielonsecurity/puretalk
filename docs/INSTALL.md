@@ -130,18 +130,19 @@ becomes admin.)
 After your profile, the **setup wizard** opens (it's also under *Setup* at
 `/admin` later):
 
-1. **Content:** *SFW only* (nobody can turn NSFW on, no 18+ rooms) or *SFW and
+1. **Brand:** your server's name, logo, colour and welcome text (optional).
+2. **Content:** *SFW only* (nobody can turn NSFW on, no 18+ rooms) or *SFW and
    18+* (adults can opt in; minors never can). Here you can also paste a free
    [Giphy](https://developers.giphy.com/dashboard/) key so people can send GIFs
    from the web chat (or set `GIPHY_API_KEY` in `.env`).
-2. **Rooms:** pick which built-in rooms your server offers and add your own.
+3. **Rooms:** pick which built-in rooms your server offers and add your own.
    A handful of busy rooms beats thirty empty ones; you can add more later.
-3. **Network:** join the PureTalk network (recommended): your people can be
+4. **Network:** join the PureTalk network (recommended): your people can be
    matched with people on puretalk.chat and other servers and visit their
    rooms, and theirs can visit yours. It needs the public `https://` address
    from step 5. The step shows whether puretalk.chat sees your server, and what
    to do if not.
-4. **Telegram** (optional): paste a bot token and the server sets everything
+5. **Telegram** (optional): paste a bot token and the server sets everything
    up (next step).
 
 Changes in the wizard apply within seconds; no restart is needed.

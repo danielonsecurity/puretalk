@@ -538,7 +538,9 @@ export async function sendAchievements(chatId, user, token, msgId = null) {
 export async function sendHelp(chatId, user, token, msgId = null) {
 	const lang = user?.profile?.botLang || 'en';
 	const { brand } = await import('../config/brand.js');
-	const network = brand().custom && globalThis.env?.FEDERATION !== 'off' ? '\n\n🌐 <i>Part of the <a href="https://puretalk.chat">PureTalk network</a></i>' : '';
+	const { inNetwork } = await import('../platform/federation/network.js');
+	const link = (text) => `\n\n🌐 <i>${text}</i>`;
+	const network = !brand().custom ? '' : inNetwork(globalThis.env) ? link('Part of the <a href="https://puretalk.chat">PureTalk network</a>') : link('Made with <a href="https://puretalk.chat">PureTalk</a>');
 	const data = { text: t(lang, 'help_text') + network };
 	return await renderHelpForTelegram(chatId, token, data, lang, msgId);
 }

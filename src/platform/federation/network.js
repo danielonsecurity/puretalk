@@ -71,6 +71,9 @@ export async function selfDescription(env) {
 	};
 }
 
+/** Connected to the open network (not a private group of servers)? */
+export const inNetwork = (env) => env.FEDERATION !== 'off' && federationMode(env) === 'open';
+
 export const isListed = (env) => federationMode(env) === 'open' && instanceSettings().federation?.listed !== false;
 
 /** GET /api/network/directory: open servers that agreed to be listed, this one included. Public. */
