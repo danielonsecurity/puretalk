@@ -15,6 +15,8 @@ const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 const hour = (ms) => new Date(ms).toISOString().slice(0, 13); // 'YYYY-MM-DDTHH'
 // Real people here: not bots, not accounts standing in for visitors from elsewhere.
 const LOCAL_USERS = "id NOT IN (SELECT user_id FROM bots) AND id NOT IN (SELECT user_id FROM fed_accounts) AND id NOT LIKE 'fedfed%'";
+// Live accounts: the above, and not deactivated. Account/growth counts use this so they agree.
+const LIVE_USERS = `state != 'deactivated' AND ${LOCAL_USERS}`;
 
 // --- numbers ------------------------------------------------------------------------
 
@@ -57,10 +59,10 @@ export async function localStats(env, now = Date.now()) {
 	const pop = await env.DB
 		.prepare(
 			`SELECT COALESCE(SUM(account_status = 'registered'), 0) registered, COALESCE(SUM(account_status = 'guest'), 0) guests, COUNT(*) users
-			 FROM users WHERE state != 'deactivated' AND ${LOCAL_USERS}`,
+			 FROM users WHERE ${LIVE_USERS}`,
 		)
 		.first();
-	const newSince = (ms) => env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE created_at > ? AND ${LOCAL_USERS}`).bind(ms).first().then((r) => r?.n || 0);
+	const newSince = (ms) => env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE created_at > ? AND ${LIVE_USERS}`).bind(ms).first().then((r) => r?.n || 0);
 	const [new24h, new7d, new30d] = await Promise.all([newSince(now - DAY_MS), newSince(now - 7 * DAY_MS), newSince(now - 30 * DAY_MS)]);
 	const [h1, h24, d7, d30] = await Promise.all([msgsSince(env, now - HOUR_MS), msgsSince(env, now - DAY_MS), msgsSince(env, now - 7 * DAY_MS), msgsSince(env, now - 30 * DAY_MS)]);
 	const mt = await env.DB.prepare(`SELECT COALESCE(SUM(msg_sent), 0) n FROM users WHERE ${LOCAL_USERS}`).first();
@@ -114,8 +116,8 @@ export async function networkStats(env, now = Date.now()) {
 	// plus a running total. Baseline = everyone created before the 30-day window. We bucket the
 	// timestamps in JS with the same day() helper as the x-axis, so no SQL date function is needed
 	// (keeps D1 and the Node adapter in lockstep; a strftime format mismatch would zero every day).
-	const { results: newRows } = await env.DB.prepare(`SELECT created_at FROM users WHERE created_at > ? AND ${LOCAL_USERS}`).bind(now - 30 * DAY_MS).all();
-	const baseRow = await env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE created_at > 0 AND created_at <= ? AND ${LOCAL_USERS}`).bind(now - 30 * DAY_MS).first();
+	const { results: newRows } = await env.DB.prepare(`SELECT created_at FROM users WHERE created_at > ? AND ${LIVE_USERS}`).bind(now - 30 * DAY_MS).all();
+	const baseRow = await env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE created_at > 0 AND created_at <= ? AND ${LIVE_USERS}`).bind(now - 30 * DAY_MS).first();
 	const newAt = new Map();
 	for (const r of newRows || []) {
 		const d = day(r.created_at);
