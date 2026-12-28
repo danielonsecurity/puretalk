@@ -10,7 +10,11 @@ import { activePeers, federationMode, ownUrl, serverDirectory } from './peers.js
 import { supports } from './protocol.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+const hour = (ms) => new Date(ms).toISOString().slice(0, 13); // 'YYYY-MM-DDTHH'
+// Real people here: not bots, not accounts standing in for visitors from elsewhere.
+const LOCAL_USERS = "id NOT IN (SELECT user_id FROM bots) AND id NOT IN (SELECT user_id FROM fed_accounts) AND id NOT LIKE 'fedfed%'";
 
 // --- numbers ------------------------------------------------------------------------
 
@@ -31,23 +35,106 @@ export async function hereNow(env, now = Date.now()) {
 	return { online: row?.online || 0, searching: row?.searching || 0 };
 }
 
-/** For the admin panel: the network now, and what it did here in the last 7 days. */
+/** One more message was sent here. Counted by the hour (numbers only), for the network stats. */
+export async function recordMessage(env, now = Date.now()) {
+	await env.DB.prepare("INSERT INTO economy_logs (date, type, amount) VALUES (?, 'msgs', 1) ON CONFLICT(date, type) DO UPDATE SET amount = amount + 1")
+		.bind(hour(now))
+		.run()
+		.catch((e) => console.error('[MSG-STAT]', e?.message || e));
+}
+
+/** Messages sent here since a moment, from the hourly buckets. */
+async function msgsSince(env, sinceMs) {
+	const row = await env.DB.prepare("SELECT COALESCE(SUM(amount), 0) n FROM economy_logs WHERE type = 'msgs' AND date >= ?").bind(hour(sinceMs)).first();
+	return row?.n || 0;
+}
+
+/** This server's own numbers: who's about, how many accounts, how many messages lately. */
+export async function localStats(env, now = Date.now()) {
+	const here = await hereNow(env, now);
+	const activeSince = (ms) => env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE last_action_ts > ? AND ${LOCAL_USERS}`).bind(ms).first().then((r) => r?.n || 0);
+	const [active24h, active7d, active30d] = await Promise.all([activeSince(now - DAY_MS), activeSince(now - 7 * DAY_MS), activeSince(now - 30 * DAY_MS)]);
+	const pop = await env.DB
+		.prepare(
+			`SELECT COALESCE(SUM(account_status = 'registered'), 0) registered, COALESCE(SUM(account_status = 'guest'), 0) guests, COALESCE(SUM(created_at > ?), 0) new24h
+			 FROM users WHERE state != 'deactivated' AND ${LOCAL_USERS}`,
+		)
+		.bind(now - DAY_MS)
+		.first();
+	const [h1, h24, d7, d30] = await Promise.all([msgsSince(env, now - HOUR_MS), msgsSince(env, now - DAY_MS), msgsSince(env, now - 7 * DAY_MS), msgsSince(env, now - 30 * DAY_MS)]);
+	return {
+		...here,
+		active24h,
+		active7d,
+		active30d,
+		registered: pop?.registered || 0,
+		guests: pop?.guests || 0,
+		new24h: pop?.new24h || 0,
+		msgs: { h1, h24, d7, d30 },
+	};
+}
+
+/** Keep the hourly message buckets from growing without bound (lazy; runs on an admin view). */
+async function pruneMsgs(env, now) {
+	await env.DB.prepare("DELETE FROM economy_logs WHERE type = 'msgs' AND date < ?").bind(hour(now - 45 * DAY_MS)).run().catch(() => {});
+}
+
+/** For the admin panel: the whole network now and lately, plus a per-instance breakdown. */
 export async function networkStats(env, now = Date.now()) {
-	const [here, others] = await Promise.all([hereNow(env, now), serverDirectory(env)]);
+	const [here, others] = await Promise.all([localStats(env, now), serverDirectory(env)]);
 	const up = others.filter((s) => s.reachable);
 	const sum = (k) => up.reduce((n, s) => n + (s[k] || 0), 0);
+
+	// Cross-server activity (this server's own daily tallies).
 	const { results } = await env.DB.prepare("SELECT date, type, amount FROM economy_logs WHERE date > ? AND type IN ('fed_match', 'fed_visit_in', 'fed_visit_out')").bind(day(now - 7 * DAY_MS)).all();
 	const days = Array.from({ length: 7 }, (_, i) => day(now - (6 - i) * DAY_MS));
 	const of = (type) => days.map((d) => (results || []).find((r) => r.date === d && r.type === type)?.amount || 0);
 	const total = (list) => list.reduce((a, b) => a + b, 0);
 	const matches = of('fed_match');
+
+	// Message series for this server: last 24 hours by the hour, last 30 days by the day.
+	const { results: msgRows } = await env.DB.prepare("SELECT date, amount FROM economy_logs WHERE type = 'msgs' AND date >= ?").bind(hour(now - 30 * DAY_MS)).all();
+	const msgAt = new Map((msgRows || []).map((r) => [r.date, r.amount]));
+	const hours = Array.from({ length: 24 }, (_, i) => hour(now - (23 - i) * HOUR_MS));
+	const msgsHourly = hours.map((t) => ({ t, n: msgAt.get(t) || 0 }));
+	const days30 = Array.from({ length: 30 }, (_, i) => day(now - (29 - i) * DAY_MS));
+	const msgsDaily = days30.map((date) => {
+		let n = 0;
+		for (const [k, v] of msgAt) if (k.startsWith(date)) n += v;
+		return { date, n };
+	});
+	await pruneMsgs(env, now);
+
+	// Per-instance rows: this server first, then reachable peers, then the unreachable.
+	const { brand } = await import('../../config/brand.js');
+	const { getLobbyIds } = await import('../../config/lobbies.js');
+	const { nsfwAllowed } = await import('../../config/instance.js');
+	const b = brand(env);
+	const row = (s) => ({ name: s.name, url: s.url, title: s.title, here: s.here, reachable: s.reachable, online: s.online, active24h: s.active24h, msgs24h: s.msgs24h ?? s.msgs?.h24 ?? null, registered: s.registered, rooms: s.rooms, nsfw: s.nsfw });
+	const self = { name: serverName(env), url: (env.WEBAPP_URL || ownUrl(env) || '').replace(/\/$/, ''), title: b.name, here: true, reachable: true, ...here, rooms: getLobbyIds().filter((id) => !/jail/.test(id)).length, nsfw: nsfwAllowed() };
+	const instances = [row(self), ...up.map((s) => row({ ...s, here: false })), ...others.filter((s) => !s.reachable).map((s) => row({ ...s, here: false }))];
+
 	return {
 		here,
-		servers: up.length,
-		online: here.online + sum('online'),
+		self: { name: self.name, url: self.url },
+		servers: up.length, // legacy: count of other servers
+		online: here.online + sum('online'), // legacy network totals
 		searching: here.searching + sum('searching'),
 		week: { matches: total(matches), visitsIn: total(of('fed_visit_in')), visitsOut: total(of('fed_visit_out')) },
 		days: days.map((date, i) => ({ date, matches: matches[i] })),
+		totals: {
+			servers: up.length + 1,
+			online: here.online + sum('online'),
+			searching: here.searching + sum('searching'),
+			active24h: here.active24h + sum('active24h'),
+			active7d: here.active7d + sum('active7d'),
+			registered: here.registered + sum('registered'),
+			msgs24h: here.msgs.h24 + sum('msgs24h'),
+			msgs7d: here.msgs.d7 + sum('msgs7d'),
+		},
+		instances,
+		series: { msgsHourly, msgsDaily, matchesDaily: days.map((date, i) => ({ date, n: matches[i] })) },
+		cross: { matches7d: total(matches), visitsIn7d: total(of('fed_visit_in')), visitsOut7d: total(of('fed_visit_out')) },
 	};
 }
 
@@ -59,12 +146,20 @@ export async function selfDescription(env) {
 	const { getLobbyIds } = await import('../../config/lobbies.js');
 	const { nsfwAllowed } = await import('../../config/instance.js');
 	const b = brand(env);
+	const s = await localStats(env);
 	return {
 		title: b.name,
 		description: b.tagline,
 		topic: b.topic,
 		languages: b.languages,
-		...(await hereNow(env)),
+		online: s.online,
+		searching: s.searching,
+		active24h: s.active24h,
+		active7d: s.active7d,
+		registered: s.registered,
+		new24h: s.new24h,
+		msgs24h: s.msgs.h24,
+		msgs7d: s.msgs.d7,
 		rooms: getLobbyIds().filter((id) => !/jail/.test(id)).length,
 		nsfw: nsfwAllowed(),
 		listed: isListed(env),

@@ -349,6 +349,10 @@ async function handleMessageInner(msg, env, ctx) {
 
 	user.stats.msgSent = (user.stats.msgSent || 0) + 1;
 
+	// Count it for the network stats, off the critical path.
+	const countMsg = import('../platform/federation/network.js').then((m) => m.recordMessage(env)).catch(() => {});
+	if (ctx?.waitUntil) ctx.waitUntil(countMsg);
+
 	// Relational Fix: Capture and update active message timestamps [2]
 	user.lastActionTs = Date.now();
 
