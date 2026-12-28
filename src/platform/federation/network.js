@@ -111,13 +111,16 @@ export async function networkStats(env, now = Date.now()) {
 	});
 
 	// User growth for this server: new accounts per day (from created_at, which has full history),
-	// plus a running total. Baseline = everyone created before the 30-day window.
-	const { results: newRows } = await env.DB
-		.prepare(`SELECT strftime('%Y-%m-%d', created_at / 1000, 'unixepoch') d, COUNT(*) n FROM users WHERE created_at > ? AND ${LOCAL_USERS} GROUP BY d`)
-		.bind(now - 30 * DAY_MS)
-		.all();
+	// plus a running total. Baseline = everyone created before the 30-day window. We bucket the
+	// timestamps in JS with the same day() helper as the x-axis, so no SQL date function is needed
+	// (keeps D1 and the Node adapter in lockstep; a strftime format mismatch would zero every day).
+	const { results: newRows } = await env.DB.prepare(`SELECT created_at FROM users WHERE created_at > ? AND ${LOCAL_USERS}`).bind(now - 30 * DAY_MS).all();
 	const baseRow = await env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE created_at > 0 AND created_at <= ? AND ${LOCAL_USERS}`).bind(now - 30 * DAY_MS).first();
-	const newAt = new Map((newRows || []).map((r) => [r.d, r.n]));
+	const newAt = new Map();
+	for (const r of newRows || []) {
+		const d = day(r.created_at);
+		newAt.set(d, (newAt.get(d) || 0) + 1);
+	}
 	let cum = baseRow?.n || 0;
 	const userGrowth = days30.map((date) => {
 		const added = newAt.get(date) || 0;

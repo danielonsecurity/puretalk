@@ -39,7 +39,16 @@ describe('networkStats', () => {
 		const now = Date.now();
 		await recordMessage(h.env, now);
 
+		// A user who joined two days ago must land in userGrowth on that day (from created_at history).
+		const old = await h.webUser({ age: 22 });
+		const twoDaysAgo = now - 2 * DAY;
+		await h.db.prepare('UPDATE users SET created_at = ? WHERE id = ?').bind(twoDaysAgo, old.id).run();
+
 		const s = await networkStats(h.env, now);
+		const bucket = new Date(twoDaysAgo).toISOString().slice(0, 10);
+		const day2 = s.series.userGrowth.find((d) => d.date === bucket);
+		expect(day2 && day2.new).toBeGreaterThanOrEqual(1); // historical account shows on its real day
+		expect(s.series.userGrowth.at(-1).total).toBeGreaterThanOrEqual(1); // running total non-empty
 		expect(s.totals && typeof s.totals.msgs24h).toBe('number');
 		expect(Array.isArray(s.instances)).toBe(true);
 		expect(s.instances[0].here).toBe(true);
