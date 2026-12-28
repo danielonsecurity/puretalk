@@ -280,6 +280,7 @@ export async function getGroupMemberCardData(env, viewer, targetId, lang) {
 			id: targetUuid,
 			botId: m.botId,
 			name: displayNameValue,
+			createdAt: m.createdAt, // was missing: without it every member card read "joined today"
 			isPremium: !!m.wallet?.isPremium,
 			isGhost,
 			nsfwEnabled: !!m.profile.nsfwEnabled,

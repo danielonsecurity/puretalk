@@ -56,21 +56,27 @@ export async function localStats(env, now = Date.now()) {
 	const [active24h, active7d, active30d] = await Promise.all([activeSince(now - DAY_MS), activeSince(now - 7 * DAY_MS), activeSince(now - 30 * DAY_MS)]);
 	const pop = await env.DB
 		.prepare(
-			`SELECT COALESCE(SUM(account_status = 'registered'), 0) registered, COALESCE(SUM(account_status = 'guest'), 0) guests, COALESCE(SUM(created_at > ?), 0) new24h
+			`SELECT COALESCE(SUM(account_status = 'registered'), 0) registered, COALESCE(SUM(account_status = 'guest'), 0) guests, COUNT(*) users
 			 FROM users WHERE state != 'deactivated' AND ${LOCAL_USERS}`,
 		)
-		.bind(now - DAY_MS)
 		.first();
+	const newSince = (ms) => env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE created_at > ? AND ${LOCAL_USERS}`).bind(ms).first().then((r) => r?.n || 0);
+	const [new24h, new7d, new30d] = await Promise.all([newSince(now - DAY_MS), newSince(now - 7 * DAY_MS), newSince(now - 30 * DAY_MS)]);
 	const [h1, h24, d7, d30] = await Promise.all([msgsSince(env, now - HOUR_MS), msgsSince(env, now - DAY_MS), msgsSince(env, now - 7 * DAY_MS), msgsSince(env, now - 30 * DAY_MS)]);
+	const mt = await env.DB.prepare(`SELECT COALESCE(SUM(msg_sent), 0) n FROM users WHERE ${LOCAL_USERS}`).first();
 	return {
 		...here,
 		active24h,
 		active7d,
 		active30d,
+		users: pop?.users || 0,
 		registered: pop?.registered || 0,
 		guests: pop?.guests || 0,
-		new24h: pop?.new24h || 0,
+		new24h,
+		new7d,
+		new30d,
 		msgs: { h1, h24, d7, d30 },
+		msgsTotal: mt?.n || 0, // all-time, from the per-user counter (has history; the hourly buckets don't)
 	};
 }
 
@@ -103,6 +109,22 @@ export async function networkStats(env, now = Date.now()) {
 		for (const [k, v] of msgAt) if (k.startsWith(date)) n += v;
 		return { date, n };
 	});
+
+	// User growth for this server: new accounts per day (from created_at, which has full history),
+	// plus a running total. Baseline = everyone created before the 30-day window.
+	const { results: newRows } = await env.DB
+		.prepare(`SELECT strftime('%Y-%m-%d', created_at / 1000, 'unixepoch') d, COUNT(*) n FROM users WHERE created_at > ? AND ${LOCAL_USERS} GROUP BY d`)
+		.bind(now - 30 * DAY_MS)
+		.all();
+	const baseRow = await env.DB.prepare(`SELECT COUNT(*) n FROM users WHERE created_at > 0 AND created_at <= ? AND ${LOCAL_USERS}`).bind(now - 30 * DAY_MS).first();
+	const newAt = new Map((newRows || []).map((r) => [r.d, r.n]));
+	let cum = baseRow?.n || 0;
+	const userGrowth = days30.map((date) => {
+		const added = newAt.get(date) || 0;
+		cum += added;
+		return { date, new: added, total: cum };
+	});
+	const firstMsg = await env.DB.prepare("SELECT MIN(date) d FROM economy_logs WHERE type = 'msgs'").first();
 	await pruneMsgs(env, now);
 
 	// Per-instance rows: this server first, then reachable peers, then the unreachable.
@@ -110,7 +132,22 @@ export async function networkStats(env, now = Date.now()) {
 	const { getLobbyIds } = await import('../../config/lobbies.js');
 	const { nsfwAllowed } = await import('../../config/instance.js');
 	const b = brand(env);
-	const row = (s) => ({ name: s.name, url: s.url, title: s.title, here: s.here, reachable: s.reachable, online: s.online, active24h: s.active24h, msgs24h: s.msgs24h ?? s.msgs?.h24 ?? null, registered: s.registered, rooms: s.rooms, nsfw: s.nsfw });
+	const row = (s) => ({
+		name: s.name,
+		url: s.url,
+		title: s.title,
+		here: s.here,
+		reachable: s.reachable,
+		online: s.online,
+		active24h: s.active24h,
+		msgs24h: s.msgs24h ?? s.msgs?.h24 ?? null,
+		msgsTotal: s.msgsTotal ?? null,
+		users: s.users ?? null,
+		registered: s.registered,
+		new7d: s.new7d ?? null,
+		rooms: s.rooms,
+		nsfw: s.nsfw,
+	});
 	const self = { name: serverName(env), url: (env.WEBAPP_URL || ownUrl(env) || '').replace(/\/$/, ''), title: b.name, here: true, reachable: true, ...here, rooms: getLobbyIds().filter((id) => !/jail/.test(id)).length, nsfw: nsfwAllowed() };
 	const instances = [row(self), ...up.map((s) => row({ ...s, here: false })), ...others.filter((s) => !s.reachable).map((s) => row({ ...s, here: false }))];
 
@@ -128,12 +165,16 @@ export async function networkStats(env, now = Date.now()) {
 			searching: here.searching + sum('searching'),
 			active24h: here.active24h + sum('active24h'),
 			active7d: here.active7d + sum('active7d'),
+			users: here.users + sum('users'),
 			registered: here.registered + sum('registered'),
+			new7d: here.new7d + sum('new7d'),
 			msgs24h: here.msgs.h24 + sum('msgs24h'),
 			msgs7d: here.msgs.d7 + sum('msgs7d'),
+			msgsTotal: here.msgsTotal + sum('msgsTotal'),
 		},
 		instances,
-		series: { msgsHourly, msgsDaily, matchesDaily: days.map((date, i) => ({ date, n: matches[i] })) },
+		msgsSince: firstMsg?.d || null, // when the hourly message counter started (its windows fill from here)
+		series: { msgsHourly, msgsDaily, matchesDaily: days.map((date, i) => ({ date, n: matches[i] })), userGrowth },
 		cross: { matches7d: total(matches), visitsIn7d: total(of('fed_visit_in')), visitsOut7d: total(of('fed_visit_out')) },
 	};
 }
@@ -156,10 +197,13 @@ export async function selfDescription(env) {
 		searching: s.searching,
 		active24h: s.active24h,
 		active7d: s.active7d,
+		users: s.users,
 		registered: s.registered,
 		new24h: s.new24h,
+		new7d: s.new7d,
 		msgs24h: s.msgs.h24,
 		msgs7d: s.msgs.d7,
+		msgsTotal: s.msgsTotal,
 		rooms: getLobbyIds().filter((id) => !/jail/.test(id)).length,
 		nsfw: nsfwAllowed(),
 		listed: isListed(env),
