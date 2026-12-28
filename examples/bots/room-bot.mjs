@@ -9,6 +9,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { openLink } from './link.mjs';
+import { hordeComplete, hordeModels } from './horde.mjs';
 
 const TAG_FOR_ME_PREFIX = '🔔 Mention Alert for You:\n';
 const ACTIVE_USER_TTL_MS = 30 * 60 * 1000;
@@ -68,6 +69,15 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 	const TOKEN = env[`${P}_BOT_TOKEN`] ?? (persona.legacyEnv ? env.PURETALK_BOT_TOKEN : undefined);
 	const GROQ_API_KEY = env[`${P}_GROQ_KEY`] ?? (persona.legacyEnv ? env.GROQ_API_KEY : undefined);
 	const GROQ_MODEL = setting('GROQ_MODEL', 'openai/gpt-oss-20b');
+	// Backend: 'groq' (default) or 'horde' (free, NSFW-capable community cluster).
+	// Groq refuses explicit content, so NSFW personas want 'horde'.
+	const BACKEND = String(setting('BACKEND', persona.backend || 'groq')).toLowerCase();
+	const HORDE_KEY = env[`${P}_HORDE_KEY`] ?? env.HORDE_KEY ?? '0000000000';
+	const HORDE_MODELS_PREF = String(setting('HORDE_MODELS',
+		(persona.hordeModels || ['stheno', 'rocinante', 'lunaris', 'cydonia']).join(',')))
+		.split(',').map((s) => s.trim()).filter(Boolean);
+	const HORDE_MAX_TOKENS = num('HORDE_MAX_TOKENS', 300);
+	const HORDE_TIMEOUT_MS = num('HORDE_TIMEOUT_MS', 150_000);
 	const ROOM = setting('ROOM', persona.room);
 	const STATE_FILE = setting('STATE', `${NAME.toLowerCase()}-state.json`);
 	const DEBUG = setting('DEBUG', '0') === '1';
@@ -90,12 +100,18 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 	// Groq free tier for gpt-oss-20b: 30 requests/min, 1K/day, 8K tokens/min, 200K/day,
 	// per API key. Stays under these with margin: as the day's budget fills it sends less
 	// context, past 80% no spontaneous messages, at the cap quiet until midnight UTC.
-	const DAILY_TOKENS = num('DAILY_TOKENS', 180_000);
-	const DAILY_REQUESTS = num('DAILY_REQUESTS', 950);
-	const MINUTE_TOKENS = num('MINUTE_TOKENS', 7_000);
+	const HORDE = BACKEND === 'horde';
+	// Horde is free with no token/minute budget: make the Groq budget machinery inert.
+	const DAILY_TOKENS = HORDE ? Infinity : num('DAILY_TOKENS', 180_000);
+	const DAILY_REQUESTS = HORDE ? Infinity : num('DAILY_REQUESTS', 950);
+	const MINUTE_TOKENS = HORDE ? Infinity : num('MINUTE_TOKENS', 7_000);
 
-	if (!TOKEN || !GROQ_API_KEY) {
-		console.error(`not started: set ${P}_BOT_TOKEN (from /newbot ${NAME}) and ${P}_GROQ_KEY`);
+	if (!TOKEN) {
+		console.error(`not started: set ${P}_BOT_TOKEN (from /newbot ${NAME})`);
+		return { name: NAME, stop() {} };
+	}
+	if (!HORDE && !GROQ_API_KEY) {
+		console.error(`not started: set ${P}_GROQ_KEY (or ${P}_BACKEND=horde for the free AI Horde)`);
 		return { name: NAME, stop() {} };
 	}
 
@@ -428,6 +444,47 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 		return reply;
 	}
 
+	// AI Horde backend: same (system + user) prompt as Groq, rendered as one Alpaca
+	// instruction, submitted to the free community cluster. No budget/rate bookkeeping.
+	let hordeModelCache = { at: 0, models: [] };
+	async function resolveHordeModels() {
+		if (hordeModelCache.models.length && Date.now() - hordeModelCache.at < 10 * 60_000) return hordeModelCache.models;
+		const models = await hordeModels(HORDE_MODELS_PREF);
+		hordeModelCache = { at: Date.now(), models };
+		return models;
+	}
+
+	async function askHorde(messages, temperature = TEMPERATURE, { withNotes = false } = {}) {
+		const notes = withNotes ? liveNotes() : [];
+		const sys = notes.length ? `${SYSTEM_PROMPT}\n\nYour notes from earlier chats:\n- ${notes.map((n) => n.text).join('\n- ')}` : SYSTEM_PROMPT;
+		const userContent = messages.map((m) => m.content).join('\n\n');
+		const prompt = `${sys}\n\n### Instruction:\n${userContent}\n\n### Response:\n`;
+		const models = await resolveHordeModels();
+		console.log('calling horde...', models[0] || '(any worker)');
+		let out;
+		try {
+			out = await hordeComplete({
+				apiKey: HORDE_KEY, prompt, models, nsfw: ROOM_IS_NSFW,
+				maxTokens: HORDE_MAX_TOKENS, temperature,
+				stop: ['### Instruction:', '\n### ', `\n${NAME}:`, '\n\n\n'],
+				timeoutMs: HORDE_TIMEOUT_MS,
+			});
+		} catch (err) {
+			console.warn('horde error:', err.message);
+			return null;
+		}
+		let reply = String(out.text || '').trim();
+		if (reply.toLowerCase().startsWith(`${NAME.toLowerCase()}:`)) reply = reply.slice(NAME.length + 1).trim();
+		for (const marker of ['### Instruction:', '\n###', '\n---', '---']) {
+			const i = reply.indexOf(marker);
+			if (i >= 0) reply = reply.slice(0, i).trim();
+		}
+		console.log(`horde: ${out.model} in ${(out.ms / 1000).toFixed(0)}s`);
+		return reply || null;
+	}
+
+	const askLLM = HORDE ? askHorde : askGroq;
+
 	function scheduleSpontaneous() {
 		clearTimeout(spontaneousTimer);
 		const span = Math.max(1000, SPONTANEOUS_MAX_MS - SPONTANEOUS_MIN_MS);
@@ -480,7 +537,7 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 			const lately = chatContext(600);
 			const recentNote = lately ? `\nWhat was said in the room lately (you may pick up on it):\n${lately}` : '';
 			const prompt = `${styles[Math.floor(Math.random() * styles.length)]}${avoidNote}${recentNote}`;
-			const raw = await askGroq([{ role: 'user', content: prompt }], TEMPERATURE, { maxWaitMs: 0 });
+			const raw = await askLLM([{ role: 'user', content: prompt }], TEMPERATURE, { maxWaitMs: 0 });
 			const reply = raw && takeNotes(raw);
 			if (reply) {
 				recentSpontaneous.push(reply);
@@ -544,7 +601,7 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 					: '';
 				const styles = persona.tagStyles(target);
 				const prompt = `${styles[Math.floor(Math.random() * styles.length)]}${avoidNote}`;
-				const raw = await askGroq([{ role: 'user', content: prompt }], TEMPERATURE, { withNotes: true });
+				const raw = await askLLM([{ role: 'user', content: prompt }], TEMPERATURE, { withNotes: true });
 				const reply = raw && takeNotes(raw);
 				nextReaction = null; // a /tag is a message of its own: no GIF after it
 				if (reply) {
@@ -696,7 +753,7 @@ export function startRoomBot(persona, env, { WebSocket: WS = globalThis.WebSocke
 			// The message itself is already in userContent: context is what came before it.
 			const context = chatContext(contextBudget(), true);
 			const withContext = context ? `Recent chat in the room, oldest first:\n${context}\n\n${userContent}` : userContent;
-			const raw = await askGroq([{ role: 'user', content: withContext }], TEMPERATURE, { withNotes: true });
+			const raw = await askLLM([{ role: 'user', content: withContext }], TEMPERATURE, { withNotes: true });
 			const reply = raw && takeNotes(raw);
 			console.log('reply:', reply);
 			if (reply) {

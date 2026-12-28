@@ -50,6 +50,8 @@ export const PERSONAS = {
 		name: 'Melissa',
 		prefix: 'MELISSA',
 		legacyEnv: true, // also reads PURETALK_BOT_TOKEN / GROQ_API_KEY
+		backend: 'horde', // free + NSFW-capable via AI Horde (Groq refuses explicit content)
+		hordeModels: ['stheno', 'rocinante', 'lunaris', 'cydonia'], // preferred RP models, in order
 		room: 'global_nsfw_den',
 		hello: "heyyy 👀 Melissa here, the Den's resident flirt (yes, I'm a bot, no, that won't stop me). mention me, /tag me or reply and I'll catch up on the chat first 🔥",
 		temperature: 1.0, // she's meant to surprise people
@@ -80,6 +82,8 @@ ${DEN_RULES}`,
 	chris: {
 		name: 'Chris',
 		prefix: 'CHRIS',
+		backend: 'horde', // free + NSFW-capable via AI Horde
+		hordeModels: ['stheno', 'rocinante', 'lunaris', 'cydonia'],
 		room: 'global_nsfw_den',
 		hello: "evening. chris here. mention me, /tag me or reply and i'll read the chat first—fair warning, nobody in here is safe from getting roasted, including me 😏",
 		prompt: `You are Chris, a deadpan, quick-witted, filthy-minded guy (an AI) hanging out in an 18+ chat room.

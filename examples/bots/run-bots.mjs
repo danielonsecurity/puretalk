@@ -2,12 +2,18 @@
 // examples/bots/run-bots.mjs
 //
 // Runs the room bots (personas.mjs) in one process. Each starts when its token
-// and Groq key are set; pass names to run only some.
+// is set (plus a Groq key for Groq-backed personas); pass names to run only some.
 //
+// Groq-backed (SFW) personas:
 //   PURETALK_URL=https://puretalk.chat \
-//   MELISSA_BOT_TOKEN=bot_... MELISSA_GROQ_KEY=gsk_... \
-//   CHRIS_BOT_TOKEN=bot_...   CHRIS_GROQ_KEY=gsk_... \
-//   node examples/bots/run-bots.mjs [melissa chris mia bob]
+//   MIA_BOT_TOKEN=bot_... MIA_GROQ_KEY=gsk_... \
+//   node examples/bots/run-bots.mjs mia
+//
+// Horde-backed (free, NSFW-capable) personas need no Groq key, just a shared
+// HORDE_KEY (anonymous works but a registered key gets better queue priority):
+//   PURETALK_URL=https://puretalk.chat HORDE_KEY=... \
+//   MELISSA_BOT_TOKEN=bot_... CHRIS_BOT_TOKEN=bot_... \
+//   node examples/bots/run-bots.mjs melissa chris
 //
 // Node 22+ (built-in WebSocket & fetch); no dependencies.
 
