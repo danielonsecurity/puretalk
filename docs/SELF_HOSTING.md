@@ -84,7 +84,7 @@ Telegram files are never exposed directly: browsers get signed
 
 | Feature | Cloudflare | Self-hosted |
 |---|---|---|
-| Message translation | Workers AI | `TRANSLATE_URL` (LibreTranslate) |
+| Message translation | Workers AI (m2m100) | `DEEPL_API_KEY` (better; free 500k chars/mo) or `TRANSLATE_URL` (LibreTranslate) |
 | Location parsing | Workers AI | not available; free-text location is stored as typed |
 | Verification email | Resend | Resend, or any SMTP server (`EMAIL_PROVIDER=smtp`, `SMTP_*`) |
 
