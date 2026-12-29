@@ -76,7 +76,7 @@ export async function handlePartyCallbacks(context) {
 
 		await answerCallback(cb.id, token, t(lang, 'msg_creating_party_toast'));
 
-		const { partyId, meta } = await createPartyRoom(env, chatId, user.botId, topic, type, waitMins);
+		const { partyId, meta } = await createPartyRoom(env, chatId, user.botId, topic, type, waitMins, pending.capacity);
 
 		meta.isPrivate = isPrivate;
 		await saveRoom(env, partyId, meta);

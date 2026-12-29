@@ -7,7 +7,7 @@ import { t } from '../config/locales.js';
 import { esc, sanitize, chunkArray, sleep } from '../lib/utils.js';
 import { migrateUser } from './user.js';
 import { startLink } from '../lib/links.js';
-import { MAINTENANCE_COOLDOWN_MS, GROUP_ICEBREAKER_INTERVAL_MS } from '../config/constants.js';
+import { MAINTENANCE_COOLDOWN_MS, GROUP_ICEBREAKER_INTERVAL_MS, clampPartyCapacity } from '../config/constants.js';
 import { getSmartIcebreakerKey } from './icebreakers.js';
 
 export async function findOrCreateGroup(env, chatId, user, type = 'sfw', forceCreate = false) {
@@ -487,7 +487,7 @@ export async function purgeStaleGroups(env, token, forceTimer = false) {
 	await env.DB.prepare('INSERT OR REPLACE INTO cooldowns (key, expires_at) VALUES (?, ?)').bind('sys:last_purge_ts', now).run();
 }
 
-export async function createPartyRoom(env, hostId, botId, topic, type = 'sfw', delayMins = 0) {
+export async function createPartyRoom(env, hostId, botId, topic, type = 'sfw', delayMins = 0, capacity = null) {
 	const partyId = `party_${Date.now()}_${botId || 'u_anon'}`;
 	const meta = {
 		createdAt: Date.now(),
@@ -500,6 +500,9 @@ export async function createPartyRoom(env, hostId, botId, topic, type = 'sfw', d
 		rsvpList: [hostId.toString()],
 		lastActivityTs: Date.now(),
 	};
+	// A host may set the party's size (2–100); left out, it opens at the default (MAX_PARTY_SIZE).
+	const cap = clampPartyCapacity(capacity);
+	if (cap !== null) meta.limitOverride = cap;
 	await saveRoom(env, partyId, meta);
 	// The host is going too: they get the "starting now" message with everyone else.
 	if (delayMins > 0) {

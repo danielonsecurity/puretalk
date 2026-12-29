@@ -288,7 +288,17 @@ export const GROUP_STALE_PURGE_MS = 12 * 60 * 60 * 1000;
 export const GROUP_LONELY_PURGE_MS = 30 * 60 * 1000;
 export const GROUP_TINY_SILENCE_MS = 6 * 60 * 60 * 1000;
 export const MAINTENANCE_COOLDOWN_MS = 20 * 60 * 60 * 1000;
-export const MAX_PARTY_SIZE = 10;
+export const MAX_PARTY_SIZE = 10; // the default capacity a party opens with
+export const MIN_PARTY_CAPACITY = 2; // a host may set a capacity this small...
+export const MAX_PARTY_CAPACITY = 100; // ...or this large; outside is clamped in
+
+/** A party's chosen capacity, clamped to [MIN_PARTY_CAPACITY, MAX_PARTY_CAPACITY], or null for the default. */
+export function clampPartyCapacity(value) {
+	if (value === null || value === undefined || value === '') return null; // nothing chosen: use the default
+	const n = Math.round(Number(value));
+	if (!Number.isFinite(n) || n <= 0) return null;
+	return Math.max(MIN_PARTY_CAPACITY, Math.min(MAX_PARTY_CAPACITY, n));
+}
 export const PARTY_INVITE_COOLDOWN_MS = 60 * 1000;
 export const LOBBY_SFW_ID = 'global_sfw_lounge';
 export const LOBBY_NSFW_ID = 'global_nsfw_den';

@@ -60,7 +60,8 @@ export async function getPartyBoardData(env, user, lang) {
 		if (!meta || meta.isPrivate || (meta.type === 'nsfw' && !user.profile.nsfwEnabled)) continue;
 
 		const roster = await getRoomRoster(env, gId);
-		const isFull = roster.length >= MAX_PARTY_SIZE;
+		const cap = meta.limitOverride || MAX_PARTY_SIZE;
+		const isFull = roster.length >= cap;
 		const statusLabel = isFull ? t(lang, 'label_full') : meta.status === 'scheduled' ? t(lang, 'label_scheduled') : t(lang, 'label_live');
 		const typeIcon = meta.type === 'nsfw' ? t(lang, 'icon_nsfw') : t(lang, 'icon_sfw');
 		const name = meta.topic?.startsWith('ib_') ? t(lang, meta.topic) : meta.topic || t(lang, 'label_untitled');
@@ -74,7 +75,7 @@ export async function getPartyBoardData(env, user, lang) {
 			typeIcon,
 			statusLabel,
 			count: countVal,
-			max: MAX_PARTY_SIZE,
+			max: cap,
 			isFull,
 			isHost: meta.hostId === userUuid,
 			isBlacklisted: (meta.blacklisted || []).includes(userUuid),

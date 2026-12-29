@@ -12,8 +12,7 @@ import { getSessionUser } from './permissions.js';
 import { getActiveGroupIds, getRoom, getRoomRoster, saveRoom, saveUser } from '../../lib/db.js';
 import { startLink } from '../../lib/links.js';
 import { t } from '../../config/locales.js';
-
-const MAX_PARTY_SIZE = 10;
+import { MAX_PARTY_SIZE, clampPartyCapacity } from '../../config/constants.js';
 
 function json(request, data, status = 200) {
 	return Response.json(data, { status });
@@ -85,8 +84,11 @@ export async function handleCreateParty(request, env) {
 	const { PARTY_TIME_OPTIONS } = await import('../../config/constants.js');
 	const option = PARTY_TIME_OPTIONS.find((o) => o.mins === Number(body.startIn)) || PARTY_TIME_OPTIONS[0];
 
+	// How many people can be inside at once (2–100); left out, the party opens at the default.
+	const capacity = clampPartyCapacity(body.capacity ?? body.maxSize);
+
 	// Exactly what the Telegram flow does (host_party_* -> topic -> host_vis_* -> host_time_*).
-	user.pendingParty = { type, topic, isPrivate: !!body.private };
+	user.pendingParty = { type, topic, isPrivate: !!body.private, capacity };
 	await saveUser(env, user.id, user);
 	const { noteActiveTransport } = await import('../../platform/recipients.js');
 	await noteActiveTransport(env, user, 'web').catch(() => {});

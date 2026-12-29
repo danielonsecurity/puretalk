@@ -63,6 +63,51 @@ describe('parties on the web', () => {
 		expect(fan.lastBot().text).toMatch(/RSVP Confirmed/);
 	});
 
+	it('opens a party at a chosen size, clamping it to 2–100', async () => {
+		const host = await h.webUser({ age: 30 });
+		const roomy = await api(host, 'POST', '/api/parties', { topic: 'Big Room', capacity: 25, startIn: 30 });
+		expect(roomy.data.party.max).toBe(25);
+
+		const tooBig = await api(host, 'POST', '/api/parties', { topic: 'Huge', capacity: 500, startIn: 30 });
+		expect(tooBig.data.party.max).toBe(100);
+		const tooSmall = await api(host, 'POST', '/api/parties', { topic: 'Tiny', capacity: 1, startIn: 30 });
+		expect(tooSmall.data.party.max).toBe(2);
+
+		const plain = await api(host, 'POST', '/api/parties', { topic: 'Default', startIn: 30 });
+		expect(plain.data.party.max).toBe(10);
+	});
+
+	it('drops a sized private party host straight in, with a shareable link, off the public board', async () => {
+		const host = await h.webUser({ age: 30 });
+		const made = await api(host, 'POST', '/api/parties', { topic: 'Pop-up chat', private: true, capacity: 20, startIn: 0 });
+		expect(made.status).toBe(200);
+		expect(made.data).toMatchObject({ joined: true, party: { status: 'live', isHost: true, inside: true, members: 1, max: 20, isPrivate: true } });
+		expect(made.data.party.link).toContain(`/start/${made.data.party.id}`);
+
+		// Private, so it stays off everyone else's board, but the link still lets a guest in.
+		const guest = await h.webUser({ age: 22 });
+		expect((await api(guest, 'GET', '/api/parties')).data.parties).toEqual([]);
+		const joined = await api(guest, 'POST', `/api/parties/${made.data.party.id}/join`);
+		expect(joined.data).toMatchObject({ joined: true, party: { members: 2 } });
+	});
+
+	it('honours the chosen size as the hard capacity', async () => {
+		const host = await h.webUser({ age: 30 });
+		const a = await h.webUser({ age: 24 });
+		const b = await h.webUser({ age: 26 });
+		const made = await api(host, 'POST', '/api/parties', { topic: 'Just us', capacity: 2, startIn: 0 });
+		expect(made.data).toMatchObject({ joined: true, party: { members: 1, max: 2 } });
+
+		const first = await api(a, 'POST', `/api/parties/${made.data.party.id}/join`);
+		expect(first.data).toMatchObject({ joined: true, party: { members: 2 } });
+
+		// Full now: the third person is turned away and stays out.
+		const second = await api(b, 'POST', `/api/parties/${made.data.party.id}/join`);
+		expect(second.data.joined).toBe(false);
+		expect(second.data.party.members).toBe(2);
+		expect(await stateOf(b)).toEqual({ state: 'idle', group_id: null });
+	});
+
 	it('keeps 18+ parties for adults who turned NSFW on', async () => {
 		const sfw = await h.webUser({ age: 30, nsfw: false });
 		const res = await api(sfw, 'POST', '/api/parties', { topic: 'Spicy', type: 'nsfw' });
